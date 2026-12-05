@@ -1,0 +1,21 @@
+These marks identify Linux distributions in iTerminal. They belong to their respective owners.
+
+openeuler.png
+OpenAtom openEuler community website icon. The large ICO entry was converted to PNG.
+https://www.openeuler.org/favicon.ico
+https://www.openeuler.org/zh/other/brand/
+
+kylin.png
+KylinSoft Galaxy Kylin V11 system icon, copied from
+usr/share/icons/hicolor/256x256/apps/system-logo-icon.png in KylinSoft's kylin-logos package.
+https://updates.kylinos.cn/NS/V11/2503/os/adv/lic/base/x86_64/Packages/kylin-logos-1.0-6.8.p06.ky11.noarch.rpm
+
+oraclelinux.png
+Armored Tux from Oracle's Linux portal, resized proportionally and centered.
+https://linux.oracle.com/ords/r/basecamp/1101/files/static/v772/icons/app-icon-192.png
+https://www.oracle.com/latam/a/ocom/docs/linux/linux-oci-infographic.pdf
+
+uos.png
+Official UnionTech UOS desktop operating system wordmark from the upper-right corner of
+page 2 of UnionTech's product brochure, scaled proportionally for the icon.
+https://www.uniontech.com/uploads/files/2024/0422/qubyFXsXKf2X2nGAmB4q28HxdFWBRQYvP2iexV2r.pdf#page=2

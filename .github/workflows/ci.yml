@@ -1,0 +1,54 @@
+name: macOS CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and integration test
+    runs-on: macos-26
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Build and verify the app
+        run: |
+          swift --version
+          ./scripts/build-app.sh
+          codesign --verify --strict dist/iTerminal.app
+
+      - name: Run integration tests
+        run: |
+          keychain="$RUNNER_TEMP/iterminal-tests.keychain-db"
+          password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          trap 'security delete-keychain "$keychain"' EXIT
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          python3 Tests/Integration/run.py
+
+      - name: Package and verify the DMG
+        id: package
+        run: |
+          image="$(./scripts/package-app.sh)"
+          test -s "$image"
+          printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the DMG
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.image }}
+          if-no-files-found: error
+          archive: false
+          overwrite: true

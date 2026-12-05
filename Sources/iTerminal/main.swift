@@ -1,0 +1,121 @@
+import AppKit
+import Darwin
+
+signal(SIGPIPE, SIG_IGN)
+let environment = ProcessInfo.processInfo.environment
+if environment["ITERMINAL_AUTH_SOCKET"] != nil {
+    exit(PromptBroker.runHelper(environment: environment, arguments: CommandLine.arguments))
+}
+
+final class ApplicationDelegate: NSObject, NSApplicationDelegate {
+    private var workspaces = [ObjectIdentifier: Workspace]()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = menu()
+        openWorkspace()
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        menu.addItem(withTitle: L10n.text("New Window"), action: #selector(newWindow), keyEquivalent: "").target = self
+        return menu
+    }
+
+    private func openWorkspace(duplicate: Host? = nil, local: Bool = false) {
+        let workspace = Workspace()
+        let id = ObjectIdentifier(workspace)
+        workspaces[id] = workspace
+        workspace.onClose = { [weak self] in self?.workspaces.removeValue(forKey: id) }
+        workspace.onDuplicateWindow = { [weak self] host in self?.openWorkspace(duplicate: host, local: host == nil) }
+        workspace.window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        if let duplicate { workspace.connect(duplicate, kind: .ssh) }
+        else if local { workspace.openLocal() }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationWillTerminate(_ notification: Notification) { workspaces.values.forEach { $0.stopSessions() } }
+
+    private var activeWorkspace: Workspace? {
+        workspaces.values.first { $0.window === NSApp.keyWindow || $0.window === NSApp.mainWindow }
+    }
+
+    @objc private func newWindow() { openWorkspace() }
+    @objc private func addHost() { activeWorkspace?.addHost() }
+    @objc private func openLocal() { activeWorkspace?.openLocal() }
+    @objc private func focusSearch() { activeWorkspace?.focusSearch() }
+    @objc private func closeActive() { activeWorkspace?.closeActive() }
+    @objc private func jumpToTab() { activeWorkspace?.showTabSwitcher() }
+    @objc private func duplicateTab() { activeWorkspace?.duplicateActiveTab() }
+    @objc private func toggleFullScreen() { activeWorkspace?.window.toggleWorkspaceFullScreen() }
+
+    @objc private func setTerminalScrollback(_ sender: NSMenuItem) {
+        guard let selection = TerminalScrollback(rawValue: sender.tag) else { return }
+        TerminalScrollback.selected = selection
+        for item in sender.menu?.items ?? [] {
+            item.state = item.tag == selection.rawValue ? .on : .off
+        }
+    }
+
+    private func menu() -> NSMenu {
+        let menu = NSMenu()
+        let application = NSMenu()
+        application.addItem(withTitle: L10n.text("Quit iTerminal"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(NSMenuItem())
+        menu.items[0].submenu = application
+
+        let connection = NSMenu(title: L10n.text("Connect"))
+        connection.addItem(withTitle: L10n.text("Add Host"), action: #selector(addHost), keyEquivalent: "n").target = self
+        connection.addItem(withTitle: L10n.text("Local Terminal"), action: #selector(openLocal), keyEquivalent: "t").target = self
+        connection.addItem(withTitle: L10n.text("Find Host"), action: #selector(focusSearch), keyEquivalent: "l").target = self
+        connection.addItem(withTitle: L10n.text("Close Tab"), action: #selector(closeActive), keyEquivalent: "w").target = self
+        connection.addItem(withTitle: L10n.text("Jump to Tab"), action: #selector(jumpToTab), keyEquivalent: "j").target = self
+        let duplicate = connection.addItem(withTitle: L10n.text("Duplicate Tab"), action: #selector(duplicateTab), keyEquivalent: "d")
+        duplicate.keyEquivalentModifierMask = [.command, .shift]
+        duplicate.target = self
+        let item = NSMenuItem()
+        item.submenu = connection
+        menu.addItem(item)
+
+        let edit = NSMenu(title: L10n.text("Edit"))
+        edit.addItem(withTitle: L10n.text("Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: L10n.text("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: L10n.text("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: L10n.text("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: L10n.text("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editItem = NSMenuItem()
+        editItem.submenu = edit
+        menu.addItem(editItem)
+
+        let view = NSMenu(title: L10n.text("View"))
+        let fullScreen = view.addItem(withTitle: L10n.text("Toggle Full Screen"), action: #selector(toggleFullScreen), keyEquivalent: "f")
+        fullScreen.target = self
+        fullScreen.keyEquivalentModifierMask = [.command, .control]
+        let scrollback = NSMenu(title: L10n.text("Scrollback for New Terminals"))
+        for setting in TerminalScrollback.allCases {
+            let item = scrollback.addItem(withTitle: L10n.format("Lines: %lld", setting.rawValue),
+                                          action: #selector(setTerminalScrollback(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = setting.rawValue
+            item.state = setting == TerminalScrollback.selected ? .on : .off
+        }
+        let scrollbackItem = NSMenuItem(title: scrollback.title, action: nil, keyEquivalent: "")
+        scrollbackItem.submenu = scrollback
+        view.addItem(scrollbackItem)
+        let viewItem = NSMenuItem()
+        viewItem.submenu = view
+        menu.addItem(viewItem)
+        return menu
+    }
+}
+
+let app = NSApplication.shared
+let delegate = ApplicationDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+if let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+   let icon = NSImage(contentsOf: iconURL) {
+    app.applicationIconImage = icon
+}
+app.run()
