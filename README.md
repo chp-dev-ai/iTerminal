@@ -63,4 +63,4 @@ python3 Tests/Integration/run.py
 
 推送 `v主版本.次版本.修订号` 格式的标签后，GitHub Actions 使用 Apple Silicon macOS runner 构建应用、校验签名和版本并运行集成测试。见 [CI 配置](.github/workflows/ci.yml)。
 
-成功的 CI 运行会在 **Artifacts** 中提供 `iTerminal-<版本>-local.dmg`，可直接下载。DMG 内的应用使用临时签名，尚未通过 Apple 公证。在本机构建应用后，运行 `./scripts/package-app.sh` 可在 `dist/` 生成同样的测试安装包。
+构建和集成测试通过后，CI 会发布 `iTerminal-<版本>-local.dmg`。安装包可从对应版本的 [GitHub Releases](https://github.com/chp-dev-ai/iTerminal/releases) 下载。DMG 内的应用使用临时签名，尚未通过 Apple 公证。在本机构建应用后，运行 `./scripts/package-app.sh` 可在 `dist/` 生成同样的测试安装包。

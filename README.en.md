@@ -63,4 +63,4 @@ The integration tests launch a temporary OpenSSH server on the loopback interfac
 
 Pushing a `vMAJOR.MINOR.PATCH` tag starts GitHub Actions. An Apple Silicon macOS runner builds the app, verifies its signature and version, and runs the integration tests. See the [workflow configuration](.github/workflows/ci.yml).
 
-After a successful run, download `iTerminal-<version>-local.dmg` from **Artifacts**. The app carries an ad hoc signature and has yet to be notarized by Apple. To create the same test installer locally, run `./scripts/package-app.sh` after building the app. The DMG is saved to `dist/`.
+After the build and integration tests pass, CI publishes `iTerminal-<version>-local.dmg`. Download it from the matching version on [GitHub Releases](https://github.com/chp-dev-ai/iTerminal/releases). The app carries an ad hoc signature and has yet to be notarized by Apple. To create the same test installer locally, run `./scripts/package-app.sh` after building the app. The DMG is saved to `dist/`.

@@ -15,7 +15,9 @@ open dist/iTerminal.app
 
 构建脚本将标签去掉 `v` 前缀后写入 `CFBundleShortVersionString` 和 `CFBundleVersion`。例如，`v0.3.17` 对应应用版本 `0.3.17` 和测试安装包 `dist/iTerminal-0.3.17-local.dmg`。打包脚本校验镜像、包内应用的签名和可执行文件，并检查 `/Applications` 链接。
 
-推送版本标签会触发 GitHub Actions。Apple Silicon macOS runner 构建应用，校验签名、应用版本及 DMG 文件名，运行集成测试并上传 DMG。见 [CI 配置](../.github/workflows/ci.yml)。
+推送版本标签会触发 GitHub Actions。Apple Silicon macOS runner 构建应用，校验签名、应用版本及 DMG 文件名，运行集成测试并将 DMG 上传至本次运行的 Artifacts。随后发布任务取用该产物，将安装包发布到标签对应的 Release。已上传的同名安装包会在重试时保留。见 [CI 配置](../.github/workflows/ci.yml) 和 [GitHub Releases](https://github.com/chp-dev-ai/iTerminal/releases)。
+
+为已有标签补发时，在 Actions 中手动运行 `macOS CI`，选择 `main` 上的工作流并填写已有版本标签。构建仍以该标签指向的源码为准。
 
 ## 自动化集成测试
 
