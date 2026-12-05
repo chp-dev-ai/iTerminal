@@ -2,6 +2,29 @@
 set -eu
 
 cd "$(dirname "$0")/.."
+
+if [ "$#" -ne 1 ]; then
+    printf 'Usage: %s vMAJOR.MINOR.PATCH\n' "$0" >&2
+    exit 1
+fi
+
+tag="$1"
+if ! git check-ref-format "refs/tags/$tag" ||
+    ! printf '%s\n' "$tag" | LC_ALL=C grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+    printf 'Invalid version tag: %s. Expected vMAJOR.MINOR.PATCH.\n' "$tag" >&2
+    exit 1
+fi
+
+if ! tag_commit="$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}")"; then
+    printf 'Version tag %s is missing. Fetch it before building.\n' "$tag" >&2
+    exit 1
+fi
+if [ "$tag_commit" != "$(git rev-parse HEAD)" ]; then
+    printf 'Version tag %s does not point to HEAD. Check it out before building.\n' "$tag" >&2
+    exit 1
+fi
+
+version="${tag#v}"
 app="$PWD/dist/iTerminal.app"
 swift build --build-system native -c release
 products="$(swift build --build-system native -c release --show-bin-path)"
@@ -24,7 +47,7 @@ for size in 16 32 128 256 512; do
     sips -z "$retina" "$retina" "$app/Contents/Resources/AppIcon.png" --out "$icon_temp/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$icon_temp/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
-cat > "$app/Contents/Info.plist" <<'PLIST'
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -35,8 +58,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.3.17</string>
-    <key>CFBundleVersion</key><string>29</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>$version</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>

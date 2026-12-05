@@ -34,14 +34,16 @@ The screenshots show the English interface with fictional hosts, terminal output
 
 ## Build from source
 
-iTerminal targets macOS 13 or later. To build it, use Xcode or the Xcode Command Line Tools with a Swift 6 toolchain.
+iTerminal targets macOS 13 or later. Use Xcode or the Xcode Command Line Tools with a Swift 6 toolchain and check out the version tag you want to build.
 
 ```sh
-./scripts/build-app.sh
+git fetch --tags origin
+git switch --detach v0.3.17
+./scripts/build-app.sh v0.3.17
 open dist/iTerminal.app
 ```
 
-The build script uses SwiftPM to produce `dist/iTerminal.app` and applies an ad hoc signature.
+The build script uses SwiftPM to produce an ad hoc-signed `dist/iTerminal.app`. The `v0.3.17` tag produces app version `0.3.17`.
 
 ## Quick start
 
@@ -59,6 +61,6 @@ python3 Tests/Integration/run.py
 
 The integration tests launch a temporary OpenSSH server on the loopback interface. They cover key and certificate authentication, Keychain, host keys, and SFTP transfers and file operations. They use a temporary SSH configuration and clean up their test resources on exit.
 
-[GitHub Actions](.github/workflows/ci.yml) runs on branch pushes, pull requests, and manual dispatch. An Apple Silicon macOS runner builds the app, verifies its signature, and runs the integration tests.
+Pushing a `vMAJOR.MINOR.PATCH` tag starts GitHub Actions. An Apple Silicon macOS runner builds the app, verifies its signature and version, and runs the integration tests. See the [workflow configuration](.github/workflows/ci.yml).
 
 After a successful run, download `iTerminal-<version>-local.dmg` from **Artifacts**. The app carries an ad hoc signature and has yet to be notarized by Apple. To create the same test installer locally, run `./scripts/package-app.sh` after building the app. The DMG is saved to `dist/`.

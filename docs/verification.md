@@ -2,16 +2,20 @@
 
 ## 构建与打包
 
-使用包含 Swift 6 的 Xcode 或 Command Line Tools。以下命令在项目根目录运行。
+使用包含 Swift 6 的 Xcode 或 Command Line Tools。构建需要 `v主版本.次版本.修订号` 格式的 Git 标签，且标签须指向当前提交。以下命令以 `v0.3.17` 为例，在项目根目录运行。
 
 ```sh
-./scripts/build-app.sh
+git fetch --tags origin
+git switch --detach v0.3.17
+./scripts/build-app.sh v0.3.17
 codesign --verify --strict dist/iTerminal.app
 open dist/iTerminal.app
 ./scripts/package-app.sh
 ```
 
-构建产物为临时签名的 `dist/iTerminal.app`，测试安装包为 `dist/iTerminal-<版本>-local.dmg`。打包脚本校验镜像、包内应用的签名和可执行文件，并检查 `/Applications` 链接。GitHub Actions 在 Apple Silicon macOS runner 上构建应用、检查签名、运行集成测试并上传 DMG。见 [CI 配置](../.github/workflows/ci.yml)。
+构建脚本将标签去掉 `v` 前缀后写入 `CFBundleShortVersionString` 和 `CFBundleVersion`。例如，`v0.3.17` 对应应用版本 `0.3.17` 和测试安装包 `dist/iTerminal-0.3.17-local.dmg`。打包脚本校验镜像、包内应用的签名和可执行文件，并检查 `/Applications` 链接。
+
+推送版本标签会触发 GitHub Actions。Apple Silicon macOS runner 构建应用，校验签名、应用版本及 DMG 文件名，运行集成测试并上传 DMG。见 [CI 配置](../.github/workflows/ci.yml)。
 
 ## 自动化集成测试
 

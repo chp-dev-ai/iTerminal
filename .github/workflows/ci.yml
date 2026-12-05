@@ -2,9 +2,7 @@ name: macOS CI
 
 on:
   push:
-    branches: ['**']
-  pull_request:
-  workflow_dispatch:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
@@ -24,8 +22,12 @@ jobs:
       - name: Build and verify the app
         run: |
           swift --version
-          ./scripts/build-app.sh
+          ./scripts/build-app.sh "$GITHUB_REF_NAME"
           codesign --verify --strict dist/iTerminal.app
+          version="${GITHUB_REF_NAME#v}"
+          plist=dist/iTerminal.app/Contents/Info.plist
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$version"
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = "$version"
 
       - name: Run integration tests
         run: |
@@ -43,6 +45,7 @@ jobs:
         run: |
           image="$(./scripts/package-app.sh)"
           test -s "$image"
+          test "${image##*/}" = "iTerminal-${GITHUB_REF_NAME#v}-local.dmg"
           printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
 
       - name: Upload the DMG

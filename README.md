@@ -34,14 +34,16 @@ iTerminal 是用 Swift 和 AppKit 构建的原生 macOS SSH 客户端。它的�
 
 ## 从源码构建
 
-应用的部署目标为 macOS 13。使用包含 Swift 6 的 Xcode 或 Command Line Tools 构建。
+应用的部署目标为 macOS 13。使用包含 Swift 6 的 Xcode 或 Command Line Tools，并签出要构建的版本标签。
 
 ```sh
-./scripts/build-app.sh
+git fetch --tags origin
+git switch --detach v0.3.17
+./scripts/build-app.sh v0.3.17
 open dist/iTerminal.app
 ```
 
-构建脚本通过 SwiftPM 生成 `dist/iTerminal.app`，并对应用进行临时签名。
+构建脚本通过 SwiftPM 生成临时签名的 `dist/iTerminal.app`。标签 `v0.3.17` 对应应用版本 `0.3.17`。
 
 ## 快速上手
 
@@ -59,6 +61,6 @@ python3 Tests/Integration/run.py
 
 集成测试会在本机回环接口启动临时 OpenSSH 服务，验证密钥和证书认证、钥匙串、主机指纹，以及 SFTP 传输和文件操作。测试使用临时 SSH 配置，并在退出时清理测试资源。
 
-[GitHub Actions](.github/workflows/ci.yml) 在推送分支、提交拉取请求或手动触发时，使用 Apple Silicon macOS runner 构建应用、检查签名并运行集成测试。
+推送 `v主版本.次版本.修订号` 格式的标签后，GitHub Actions 使用 Apple Silicon macOS runner 构建应用、校验签名和版本并运行集成测试。见 [CI 配置](.github/workflows/ci.yml)。
 
 成功的 CI 运行会在 **Artifacts** 中提供 `iTerminal-<版本>-local.dmg`，可直接下载。DMG 内的应用使用临时签名，尚未通过 Apple 公证。在本机构建应用后，运行 `./scripts/package-app.sh` 可在 `dist/` 生成同样的测试安装包。
