@@ -40,6 +40,22 @@ struct Host: Codable, Identifiable {
     var groupID: UUID?
     var vaultKeyID: UUID?
     var linuxDistribution: LinuxDistribution?
+    var tags: [String]?
+    var tagIcons: [String: String]?
+
+    var displayTags: [HostTag] {
+        (tags ?? []).map { name in
+            let icon = tagIcons?[HostTag.key(name)].flatMap(HostTagIcon.init(rawValue:)) ?? .tag
+            return HostTag(name: name, icon: icon)
+        }
+    }
+
+    mutating func setTags(_ tags: [HostTag]) {
+        let unique = HostTag.unique(tags)
+        self.tags = unique.isEmpty ? nil : unique.map(\.name)
+        let icons = Dictionary(uniqueKeysWithValues: unique.filter { $0.icon != .tag }.map { ($0.key, $0.icon.rawValue) })
+        tagIcons = icons.isEmpty ? nil : icons
+    }
 
     var title: String { name.isEmpty ? address : name }
     var destination: String { user.isEmpty ? address : "\(user)@\(address)" }
@@ -123,6 +139,35 @@ struct Host: Codable, Identifiable {
                           user: parts.count == 2 ? String(parts[0]) : "")
         try result.validate()
         return result
+    }
+}
+
+enum HostTagIcon: String, CaseIterable {
+    case tag, star, cloud, lock, shield, hammer, globe, bolt
+    case server = "server.rack"
+    case database = "cylinder"
+}
+
+struct HostTag: Equatable {
+    var name: String
+    var icon: HostTagIcon = .tag
+    var key: String { Self.key(name) }
+
+    static func key(_ name: String) -> String { name.lowercased() }
+
+    static func unique(_ tags: [HostTag]) -> [HostTag] {
+        var seen = Set<String>()
+        return tags.filter { seen.insert($0.key).inserted }
+    }
+
+    static func applyIcons(from tags: [HostTag], to hosts: inout [Host]) {
+        guard !tags.isEmpty else { return }
+        let icons = Dictionary(uniqueKeysWithValues: unique(tags).map { ($0.key, $0.icon) })
+        for index in hosts.indices {
+            let original = hosts[index].displayTags
+            let updated = original.map { tag in HostTag(name: tag.name, icon: icons[tag.key] ?? tag.icon) }
+            if updated != original { hosts[index].setTags(updated) }
+        }
     }
 }
 

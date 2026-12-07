@@ -280,6 +280,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     private var catalogAvailable = true
     private var groupFilter: UUID?
     private let groups = NSPopUpButton()
+    private let tagPicker = NSPopUpButton()
     private var visibleHosts = [Host]()
     private var broker: PromptBroker?
     private var tabs = [Tab]()
@@ -329,6 +330,8 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     private lazy var leaveFullScreen = button("", symbol: "arrow.down.right.and.arrow.up.left",
                                               target: self, action: #selector(exitFullScreen))
     private let sidebar = WorkspaceSurface(.sidebar)
+    private var sidebarCollapsed = false
+    private lazy var sidebarToggle = button("", symbol: "sidebar.left", target: self, action: #selector(toggleSidebar))
     private var workspaceLeading: NSLayoutConstraint?
     private var workspaceTrailing: NSLayoutConstraint?
     private let inspector = WorkspaceSurface(.sidebar)
@@ -425,6 +428,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         theme.action = #selector(changeTheme)
         changeTheme()
         updateGroups()
+        updateTagPicker()
         updateHosts()
         updateWorkspace()
     }
@@ -460,7 +464,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         table.headerView = nil
-        table.rowHeight = 56
+        table.rowHeight = 72
         table.backgroundColor = .clear
         table.style = .inset
         table.dataSource = self
@@ -475,6 +479,11 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         scroll.drawsBackground = false
         groups.target = self
         groups.action = #selector(changeGroup)
+        tagPicker.target = self
+        tagPicker.action = #selector(changeTag)
+        tagPicker.setAccessibilityLabel(L10n.text("Filter by tag"))
+        tagPicker.cell?.lineBreakMode = .byTruncatingTail
+        tagPicker.widthAnchor.constraint(lessThanOrEqualToConstant: 150).isActive = true
         let groupActions = NSPopUpButton(frame: .zero, pullsDown: true)
         groupActions.addItems(withTitles: [L10n.text("Groups"), L10n.text("New Group…"), L10n.text("Edit Current Group…"), L10n.text("Move Selected Host…")])
         groupActions.item(at: 0)?.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
@@ -497,7 +506,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             ])
         }
         let connect = button(L10n.text("Connect"), target: self, action: #selector(connectFromHostPage))
-        let searchRow = horizontal([search, connect], spacing: 8)
+        let searchRow = horizontal([search, connect, tagPicker], spacing: 8)
         let stack = vertical([searchRow, filters, content], spacing: 12)
         for view in [searchRow, filters, content] {
             view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -534,7 +543,9 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         tabInsertionMarker.wantsLayer = true
         tabInsertionMarker.layer?.backgroundColor = NSColor.systemBlue.cgColor
         tabInsertionMarker.isHidden = true
-        let header = horizontal([hostTab, sftpTab, between, tabViewport, more, quickMenu, reconnect], spacing: 6)
+        sidebarToggle.setAccessibilityLabel(L10n.text("Collapse Sidebar"))
+        sidebarToggle.toolTip = L10n.text("Collapse Sidebar")
+        let header = horizontal([sidebarToggle, hostTab, sftpTab, between, tabViewport, more, quickMenu, reconnect], spacing: 6)
         header.translatesAutoresizingMaskIntoConstraints = false
         chrome.addSubview(header)
         closeFullScreenWindow.setAccessibilityLabel(L10n.text("Close Window"))
@@ -616,12 +627,40 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         visibleHosts.indices.contains(table.selectedRow) ? visibleHosts[table.selectedRow] : nil
     }
 
+    private var selectedTag: HostTag? { tagPicker.selectedItem?.representedObject as? HostTag }
+
+    private func updateTagPicker() {
+        let selectedKey = selectedTag?.key
+        let options = HostTag.unique(hosts.flatMap(\.displayTags))
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        tagPicker.removeAllItems()
+        tagPicker.addItem(withTitle: L10n.text("All Tags"))
+        for tag in options {
+            let item = NSMenuItem(title: tag.name, action: nil, keyEquivalent: "")
+            item.representedObject = tag
+            item.image = tag.icon.image
+            tagPicker.menu?.addItem(item)
+            if tag.key == selectedKey { tagPicker.select(item) }
+        }
+        tagPicker.isEnabled = !options.isEmpty
+        tagPicker.toolTip = selectedTag?.name ?? L10n.text("Filter by tag")
+    }
+
+    @objc private func changeTag() {
+        tagPicker.toolTip = selectedTag?.name ?? L10n.text("Filter by tag")
+        updateHosts()
+        updateWorkspace()
+    }
+
     private func updateHosts(select id: UUID? = nil) {
         let chosen = id ?? selected?.id
         let term = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tagKey = selectedTag?.key
         visibleHosts = hosts.filter { host in
             let inGroup = groupFilter.map { catalog.contains(host.groupID, in: $0) } ?? true
-            return inGroup && (term.isEmpty || [host.title, host.detail].contains(where: { $0.localizedCaseInsensitiveContains(term) }))
+            let hasTag = tagKey.map { key in host.tags?.contains { HostTag.key($0) == key } == true } ?? true
+            return inGroup && hasTag
+                && (term.isEmpty || [host.title, host.detail].contains(where: { $0.localizedCaseInsensitiveContains(term) }))
         }
         table.reloadData()
         if let chosen, let row = visibleHosts.firstIndex(where: { $0.id == chosen }) {
@@ -634,7 +673,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
 
     private func titlebarButton(at point: NSPoint) -> NSButton? {
         guard chrome.bounds.contains(chrome.convert(point, from: nil)) else { return nil }
-        let buttons = [hostTab, sftpTab, newLocalTab, closeFullScreenWindow, leaveFullScreen]
+        let buttons = [sidebarToggle, hostTab, sftpTab, newLocalTab, closeFullScreenWindow, leaveFullScreen]
             + sessionCloseButtons.values + sessionButtons.values.map { $0 as NSButton }
         return buttons.first { button in
             guard button.window === window, button.isEnabled, !button.isHiddenOrHasHiddenAncestor,
@@ -846,8 +885,8 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             current.content.updateAppearance()
         } else {
             heading.stringValue = vaultVisible ? L10n.text("SSH Key Library") : L10n.text("Remote Hosts")
-            detail.stringValue = selected?.detail ?? ""
-            detail.isHidden = vaultVisible || selected == nil
+            detail.stringValue = ""
+            detail.isHidden = true
             emptyTitle.stringValue = hosts.isEmpty ? L10n.text("Add your first host") : L10n.text("No matching hosts")
             if selected != nil {
                 emptyDetail.stringValue = L10n.text("Open an interactive terminal or browse remote files.")
@@ -856,6 +895,10 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             }
         }
         edit.isHidden = current != nil || vaultVisible || selected == nil || editor != nil
+        let tagChoices = edit.isHidden ? nil : availableHostTags
+        table.enumerateAvailableRowViews { rowView, row in
+            (rowView.view(atColumn: 0) as? HostCell)?.setTagChoices(row == self.table.selectedRow ? tagChoices : nil)
+        }
         delete.isHidden = edit.isHidden
         shell.isHidden = current != nil || vaultVisible || selected == nil || editor != nil
         files.isHidden = shell.isHidden
@@ -868,7 +911,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
                                 groups: orderedGroups.map { ($0.id, catalog.title($0)) })
         editor.onSave = { [weak self] update, connect in
             guard let self else { return }
-            let saved = try self.save(update)
+            let saved = try self.save(update, editing: editing)
             self.dismissEditor()
             if connect { self.connect(saved, kind: .ssh) }
         }
@@ -888,10 +931,20 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         updateWorkspace()
     }
 
+    @objc private func toggleSidebar() {
+        sidebarCollapsed.toggle()
+        let title = L10n.text(sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar")
+        sidebarToggle.setAccessibilityLabel(title)
+        sidebarToggle.toolTip = title
+        layoutPanels()
+    }
+
     private func layoutPanels() {
         let showInspector = active == nil && !vaultVisible && editor != nil
         let inFiles = tabs.contains { $0.id == active && $0.kind == .sftp }
-        let showSidebar = (active == nil || inFiles) && (!showInspector || window.frame.width >= 1_020)
+        let canShowSidebar = (active == nil || inFiles) && (!showInspector || window.frame.width >= 1_020)
+        let showSidebar = canShowSidebar && !sidebarCollapsed
+        sidebarToggle.isHidden = !canShowSidebar
         sidebar.isHidden = !showSidebar
         workspaceLeading?.constant = showSidebar ? 204 : 0
         inspector.isHidden = !showInspector
@@ -910,9 +963,18 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         }
     }
 
-    private func save(_ update: HostUpdate) throws -> Host {
+    private func save(_ update: HostUpdate, editing: Bool) throws -> Host {
         var host = update.host
-        let oldSecret = host.secretID
+        var changed = try store.load()
+        let index = changed.firstIndex { $0.id == host.id }
+        let oldHost = index.map { changed[$0] }
+        if editing && oldHost == nil {
+            throw AppError.message(L10n.text("This host configuration has been deleted."))
+        }
+        host.tags = oldHost?.tags
+        host.tagIcons = oldHost?.tagIcons
+        let oldSecret = oldHost?.secretID
+        host.secretID = oldSecret
         if !update.reuseCredential {
             host.secretID = nil
             if let credential = update.credential {
@@ -921,9 +983,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
                 host.secretID = id
             }
         }
-        var changed = hosts
-        let oldHost = changed.first { $0.id == host.id }
-        if let index = changed.firstIndex(where: { $0.id == host.id }) {
+        if let index {
             changed[index] = host
         } else {
             changed.append(host)
@@ -935,6 +995,8 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             throw error
         }
         hosts = changed
+        if !editing { tagPicker.selectItem(at: 0) }
+        updateTagPicker()
         if let oldHost, oldHost.distributionEndpoint != host.distributionEndpoint { oldHost.forgetDistribution() }
         for index in tabs.indices where tabs[index].host.id == host.id
             && tabs[index].host.distributionEndpoint == host.distributionEndpoint {
@@ -977,8 +1039,13 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         }
         let id = NSUserInterfaceItemIdentifier("hostCell")
         let cell = (tableView.makeView(withIdentifier: id, owner: nil) as? HostCell) ?? HostCell()
+        let host = visibleHosts[row]
         cell.identifier = id
-        cell.update(visibleHosts[row])
+        cell.onAddTag = { [weak self] tag in self?.addTag(tag, to: host.id) }
+        cell.onRemoveTag = { [weak self] key in self?.removeTag(key, from: host.id) }
+        cell.onChangeTagIcon = { [weak self] key, icon in self?.changeTagIcon(key, to: icon, on: host.id) }
+        cell.update(host)
+        cell.setTagChoices(row == table.selectedRow && editor == nil ? availableHostTags : nil)
         return cell
     }
 
@@ -1003,6 +1070,55 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         if let selected { showEditor(host: selected, editing: true) }
     }
 
+    private var availableHostTags: [HostTag] {
+        HostTag.unique(hosts.flatMap(\.displayTags))
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private func addTag(_ tag: HostTag?, to id: UUID) {
+        guard let tag else {
+            HostTagEditor.presentNewTag(in: window) { [weak self] tag in self?.addTag(tag, to: id) }
+            return
+        }
+        updateTags(for: id) { tags, hosts in
+            guard !tags.contains(where: { $0.key == tag.key }) else { return tags }
+            let shared = hosts.lazy.flatMap(\.displayTags).first { $0.key == tag.key }
+            return tags + [shared ?? tag]
+        }
+    }
+
+    private func removeTag(_ key: String, from id: UUID) {
+        updateTags(for: id) { tags, _ in tags.filter { $0.key != key } }
+    }
+
+    private func changeTagIcon(_ key: String, to icon: HostTagIcon, on id: UUID) {
+        updateTags(for: id, sharingIcons: true) { tags, _ in
+            tags.map { $0.key == key ? HostTag(name: $0.name, icon: icon) : $0 }
+        }
+    }
+
+    private func updateTags(for id: UUID, sharingIcons: Bool = false, _ update: ([HostTag], [Host]) -> [HostTag]) {
+        do {
+            var changed = try store.load()
+            guard let index = changed.firstIndex(where: { $0.id == id }) else {
+                throw AppError.message(L10n.text("This host configuration has been deleted."))
+            }
+            let previous = changed[index].displayTags
+            let tags = update(previous, changed)
+            if tags != previous {
+                changed[index].setTags(tags)
+                if sharingIcons { HostTag.applyIcons(from: tags.filter { !previous.contains($0) }, to: &changed) }
+                try self.store.save(changed)
+            }
+            hosts = changed
+            updateTagPicker()
+            updateHosts(select: id)
+            updateWorkspace()
+        } catch {
+            showError(error, in: window)
+        }
+    }
+
     @objc private func deleteHost() {
         guard let selected else { return }
         let alert = NSAlert()
@@ -1016,6 +1132,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
                 let changed = self.hosts.filter { $0.id != selected.id }
                 try self.store.save(changed)
                 self.hosts = changed
+                self.updateTagPicker()
                 selected.forgetDistribution()
                 self.updateHosts()
                 self.updateWorkspace()
@@ -1454,10 +1571,27 @@ private final class HostTableView: NSTableView {
     }
 }
 
+private final class HostTagScrollView: NSScrollView {
+    var acceptsTagClicks = false
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        acceptsTagClicks ? super.hitTest(point) : nil
+    }
+}
+
 private final class HostCell: NSView {
+    var onAddTag: ((HostTag?) -> Void)?
+    var onRemoveTag: ((String) -> Void)?
+    var onChangeTagIcon: ((String, HostTagIcon) -> Void)?
     private let icon = NSImageView()
     private let title = label("", size: 13, weight: .semibold)
     private let detail = label("", size: 11, color: .secondaryLabelColor)
+    private let addTagPicker = NSPopUpButton(frame: .zero, pullsDown: true)
+    private let tagScroll = HostTagScrollView()
+    private lazy var tags = horizontal([addTagPicker, tagScroll], spacing: 6)
+    private let tagLine = horizontal([], spacing: 10)
+    private var displayTags: [HostTag] = []
+    private var tagChoices: [HostTag]?
 
     init() {
         super.init(frame: .zero)
@@ -1474,16 +1608,119 @@ private final class HostCell: NSView {
             icon.centerXAnchor.constraint(equalTo: badge.centerXAnchor),
             icon.centerYAnchor.constraint(equalTo: badge.centerYAnchor)
         ])
-        let words = vertical([title, detail], spacing: 3)
+        tags.isHidden = true
+        addTagPicker.isHidden = true
+        addTagPicker.isBordered = false
+        addTagPicker.controlSize = .mini
+        (addTagPicker.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+        addTagPicker.setAccessibilityLabel(L10n.text("Add Tag"))
+        addTagPicker.toolTip = L10n.text("Add Tag")
+        tagScroll.drawsBackground = false
+        tagScroll.hasHorizontalScroller = true
+        tagScroll.scrollerStyle = .overlay
+        tagScroll.autohidesScrollers = true
+        tagScroll.documentView = tagLine
+        NSLayoutConstraint.activate([
+            addTagPicker.widthAnchor.constraint(equalToConstant: 22),
+            addTagPicker.heightAnchor.constraint(equalToConstant: 18),
+            tagScroll.heightAnchor.constraint(equalToConstant: 18)
+        ])
+        let words = vertical([title, detail, tags], spacing: 3)
         pin(horizontal([badge, words], spacing: 12), in: self, inset: 7)
         title.widthAnchor.constraint(lessThanOrEqualTo: words.widthAnchor).isActive = true
         detail.widthAnchor.constraint(lessThanOrEqualTo: words.widthAnchor).isActive = true
+        tags.widthAnchor.constraint(equalTo: words.widthAnchor).isActive = true
     }
 
     required init?(coder: NSCoder) { nil }
 
     func update(_ host: Host) {
         update(title: host.title, subtitle: host.detail, symbol: "server.rack", distribution: host.displayDistribution)
+        displayTags = host.displayTags
+        updateTagControls()
+        let names = displayTags.map(\.name).joined(separator: ", ")
+        if !names.isEmpty { toolTip = [toolTip, names].compactMap { $0 }.joined(separator: " · ") }
+    }
+
+    func setTagChoices(_ choices: [HostTag]?) {
+        guard choices != tagChoices else { return }
+        tagChoices = choices
+        updateTagControls()
+    }
+
+    private func updateTagControls() {
+        tags.isHidden = tagChoices == nil && displayTags.isEmpty
+        addTagPicker.isHidden = tagChoices == nil
+        tagScroll.acceptsTagClicks = tagChoices != nil
+        addTagPicker.removeAllItems()
+        if let tagChoices {
+            addTagPicker.addItem(withTitle: "")
+            addTagPicker.item(at: 0)?.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
+            let attached = Set(displayTags.map(\.key))
+            for tag in tagChoices where !attached.contains(tag.key) {
+                let item = NSMenuItem(title: tag.name, action: #selector(addTag(_:)), keyEquivalent: "")
+                item.image = tag.icon.image
+                item.target = self
+                item.representedObject = tag
+                addTagPicker.menu?.addItem(item)
+            }
+            let create = NSMenuItem(title: L10n.text("New Tag…"), action: #selector(addTag(_:)), keyEquivalent: "")
+            create.target = self
+            addTagPicker.menu?.addItem(create)
+        }
+        tagLine.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for (index, tag) in displayTags.enumerated() {
+            let icon = tagIcon(for: tag, at: index)
+            let tagView = horizontal([icon, label(tag.name, size: 11, color: .secondaryLabelColor)], spacing: 4)
+            if tagChoices != nil {
+                let remove = button("", symbol: "xmark", target: self, action: #selector(removeTag(_:)))
+                remove.image = remove.image?.withSymbolConfiguration(.init(pointSize: 9, weight: .regular))
+                remove.isBordered = false
+                remove.tag = index
+                let title = L10n.format("Remove tag “%@”", tag.name)
+                remove.setAccessibilityLabel(title)
+                remove.toolTip = title
+                remove.widthAnchor.constraint(equalToConstant: 16).isActive = true
+                remove.heightAnchor.constraint(equalToConstant: 16).isActive = true
+                tagView.addArrangedSubview(remove)
+            }
+            tagLine.addArrangedSubview(tagView)
+        }
+        tagLine.frame = NSRect(origin: .zero, size: tagLine.fittingSize)
+        tagScroll.contentView.scroll(to: .zero)
+    }
+
+    private func tagIcon(for tag: HostTag, at index: Int) -> NSView {
+        if tagChoices != nil {
+            let picker = tag.icon.makePicker(iconOnly: true)
+            picker.target = self
+            picker.action = #selector(changeTagIcon(_:))
+            picker.tag = index
+            let title = L10n.format("Icon for “%@”", tag.name)
+            picker.setAccessibilityLabel(title)
+            picker.toolTip = title
+            return picker
+        }
+        let image = NSImageView()
+        image.image = tag.icon.image
+        image.contentTintColor = .secondaryLabelColor
+        image.widthAnchor.constraint(equalToConstant: 12).isActive = true
+        image.heightAnchor.constraint(equalTo: image.widthAnchor).isActive = true
+        return image
+    }
+
+    @objc private func addTag(_ item: NSMenuItem) {
+        onAddTag?(item.representedObject as? HostTag)
+    }
+
+    @objc private func removeTag(_ button: NSButton) {
+        if displayTags.indices.contains(button.tag) { onRemoveTag?(displayTags[button.tag].key) }
+    }
+
+    @objc private func changeTagIcon(_ picker: NSPopUpButton) {
+        guard displayTags.indices.contains(picker.tag), let value = picker.selectedItem?.representedObject as? String,
+              let icon = HostTagIcon(rawValue: value) else { return }
+        onChangeTagIcon?(displayTags[picker.tag].key, icon)
     }
 
     func update(title name: String, subtitle: String, symbol: String, distribution: LinuxDistribution? = nil) {

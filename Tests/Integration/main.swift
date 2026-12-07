@@ -52,8 +52,31 @@ func exerciseLinuxRecognition() throws {
     try expect(edited.detectedDistribution == nil, "A detected system leaked across a host address change.")
 }
 
+func exerciseHostTags() throws {
+    let legacy = try JSONDecoder().decode(Host.self, from: Data("""
+        {"id":"\(UUID())","name":"Legacy","address":"legacy.test","user":"","authentication":"本机 SSH 设置"}
+        """.utf8))
+    try expect(legacy.tags == nil, "Host records without tags must still load.")
+
+    let tags = [HostTag(name: "Prod", icon: .server), HostTag(name: "数据库", icon: .database), HostTag(name: "North America")]
+    var host = Host(address: "tagged.test", tags: ["Prod"])
+    try expect(host.displayTags == [HostTag(name: "Prod")], "Existing tag names must use the default icon.")
+    host.setTags(tags + [HostTag(name: "PROD", icon: .lock)])
+    let restored = try JSONDecoder().decode(Host.self, from: JSONEncoder().encode(host))
+    try expect(restored.id == host.id && restored.displayTags == tags, "Saved host tags and icons must round trip without duplicates.")
+    var hosts = [restored, Host(address: "other.test", tags: ["prod", "Backup"])]
+    HostTag.applyIcons(from: tags, to: &hosts)
+    try expect(hosts[1].displayTags == [HostTag(name: "prod", icon: .server), HostTag(name: "Backup")],
+               "A tag icon must be shared by hosts with the same tag name.")
+    host.setTags([tags[2]])
+    try expect(host.tagIcons == nil, "Removed tags must discard their saved icons.")
+    host.setTags([])
+    try expect(host.tags == nil && host.displayTags.isEmpty, "Removing every tag must clear the saved tags.")
+}
+
 func exercise(_ broker: PromptBroker) throws {
     try exerciseLinuxRecognition()
+    try exerciseHostTags()
     let fixture = URL(fileURLWithPath: CommandLine.arguments[1])
     let configuration = fixture.appendingPathComponent("ssh_config")
     let credentialID = UUID()
