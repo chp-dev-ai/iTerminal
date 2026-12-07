@@ -19,7 +19,7 @@ env:
 jobs:
   build-and-test:
     name: Build and integration test
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 20
     outputs:
       dmg-artifact-id: ${{ steps.upload.outputs.artifact-id }}
