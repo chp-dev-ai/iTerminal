@@ -44,7 +44,6 @@
 "Close Window" = "关闭窗口";
 "Close host editor" = "关闭主机编辑";
 "Close tab search" = "关闭页签搜索";
-"Collapse Sidebar" = "折叠侧边栏";
 "Confirm" = "确认";
 "Connect" = "连接";
 "Connect to a remote host" = "连接到远程主机";
@@ -78,6 +77,7 @@
 "Downloaded %@" = "已下载 %@";
 "Downloading directory…" = "正在下载目录…";
 "Downloading…" = "正在下载…";
+"Drag to show or hide the sidebar" = "拖动以展开或隐藏侧边栏";
 "Duplicate Tab" = "复制页签";
 "Duplicate in New Window" = "在新窗口中复制";
 "Edit" = "编辑";
@@ -97,7 +97,6 @@
 "Enter a valid filename." = "请输入有效的文件名。";
 "Enter the password to save." = "请输入要保存的密码。";
 "Exit Full Screen" = "退出全屏";
-"Expand Sidebar" = "展开侧边栏";
 "Filter by tag" = "按标签筛选";
 "Filter files" = "筛选文件";
 "Find Host" = "查找主机";
@@ -227,6 +226,7 @@
 "Session ended  ·  Exit status %d" = "会话已结束  ·  退出状态 %d";
 "Shared Key" = "共享密钥";
 "Shown in host settings" = "用于在主机配置中选择";
+"Sidebar Divider" = "侧边栏分隔线";
 "Size" = "大小";
 "System" = "跟随系统";
 "Terminal" = "终端";

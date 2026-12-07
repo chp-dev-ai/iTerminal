@@ -222,13 +222,55 @@ private final class TabViewport: NSView {
     }
 }
 
-private final class WorkspaceDivider: NSView {
+private class WorkspaceDivider: NSView {
+    var strokeRect: NSRect { bounds }
+
     override func draw(_ dirtyRect: NSRect) {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let stroke = dark ? NSColor(srgbRed: 0.20, green: 0.23, blue: 0.30, alpha: 1)
                           : NSColor(srgbRed: 0.81, green: 0.85, blue: 0.91, alpha: 1)
         stroke.setFill()
-        bounds.fill()
+        strokeRect.fill()
+    }
+}
+
+private final class SidebarDivider: WorkspaceDivider {
+    var onDrag: ((CGFloat, Bool) -> Void)?
+    var onSetExpanded: ((Bool) -> Void)?
+    var atWindowEdge = false {
+        didSet { if atWindowEdge != oldValue { needsDisplay = true } }
+    }
+    private var dragStartX: CGFloat?
+
+    override var strokeRect: NSRect { NSRect(x: atWindowEdge ? 4 : 0, y: 0, width: 1, height: bounds.height) }
+
+    override func resetCursorRects() {
+        if #available(macOS 15, *) {
+            addCursorRect(bounds, cursor: .columnResize)
+        } else {
+            addCursorRect(bounds, cursor: .resizeLeftRight)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) { dragStartX = event.locationInWindow.x }
+
+    override func mouseDragged(with event: NSEvent) {
+        if let dragStartX { onDrag?(event.locationInWindow.x - dragStartX, false) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if let dragStartX { onDrag?(event.locationInWindow.x - dragStartX, true) }
+        dragStartX = nil
+    }
+
+    override func accessibilityPerformIncrement() -> Bool {
+        onSetExpanded?(true)
+        return true
+    }
+
+    override func accessibilityPerformDecrement() -> Bool {
+        onSetExpanded?(false)
+        return true
     }
 }
 
@@ -330,8 +372,10 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     private lazy var leaveFullScreen = button("", symbol: "arrow.down.right.and.arrow.up.left",
                                               target: self, action: #selector(exitFullScreen))
     private let sidebar = WorkspaceSurface(.sidebar)
+    private let sidebarDivider = SidebarDivider()
+    private let expandedSidebarWidth: CGFloat = 204
     private var sidebarCollapsed = false
-    private lazy var sidebarToggle = button("", symbol: "sidebar.left", target: self, action: #selector(toggleSidebar))
+    private var sidebarDragWidth: CGFloat?
     private var workspaceLeading: NSLayoutConstraint?
     private var workspaceTrailing: NSLayoutConstraint?
     private let inspector = WorkspaceSurface(.sidebar)
@@ -390,12 +434,11 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         window.titlebarButtonAt = { [weak self] point in self?.titlebarButton(at: point) }
         window.titlebarBlankAt = { [weak self] point in self?.isBlankTitlebar(at: point) == true }
         window.collectionBehavior.insert(.fullScreenPrimary)
-        [chrome, sidebar, body, inspector].forEach { view in
+        [chrome, sidebar, body, inspector, sidebarDivider].forEach { view in
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
-        let width = sidebar.widthAnchor.constraint(equalToConstant: 204)
-        let leading = body.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 204)
+        let leading = body.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: expandedSidebarWidth)
         workspaceLeading = leading
         let trailing = body.trailingAnchor.constraint(equalTo: root.trailingAnchor)
         workspaceTrailing = trailing
@@ -407,8 +450,12 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             chrome.heightAnchor.constraint(equalToConstant: 48),
             sidebar.topAnchor.constraint(equalTo: chrome.bottomAnchor),
             sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            width,
+            sidebar.trailingAnchor.constraint(equalTo: body.leadingAnchor),
+            sidebar.widthAnchor.constraint(equalToConstant: expandedSidebarWidth),
+            sidebarDivider.leadingAnchor.constraint(equalTo: body.leadingAnchor),
+            sidebarDivider.widthAnchor.constraint(equalToConstant: 12),
+            sidebarDivider.topAnchor.constraint(equalTo: sidebar.topAnchor),
+            sidebarDivider.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor),
             body.topAnchor.constraint(equalTo: chrome.bottomAnchor),
             body.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             leading,
@@ -441,16 +488,14 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
         pin(stack, in: sidebar, inset: 12)
-
-        let divider = WorkspaceDivider()
-        divider.translatesAutoresizingMaskIntoConstraints = false
-        sidebar.addSubview(divider)
-        NSLayoutConstraint.activate([
-            divider.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
-            divider.widthAnchor.constraint(equalToConstant: 1),
-            divider.topAnchor.constraint(equalTo: sidebar.topAnchor),
-            divider.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor)
-        ])
+        sidebarDivider.toolTip = L10n.text("Drag to show or hide the sidebar")
+        sidebarDivider.setAccessibilityElement(true)
+        sidebarDivider.setAccessibilityRole(.splitter)
+        sidebarDivider.setAccessibilityLabel(L10n.text("Sidebar Divider"))
+        sidebarDivider.setAccessibilityMinValue(0)
+        sidebarDivider.setAccessibilityMaxValue(expandedSidebarWidth)
+        sidebarDivider.onDrag = { [weak self] offset, ended in self?.dragSidebar(by: offset, ended: ended) }
+        sidebarDivider.onSetExpanded = { [weak self] expanded in self?.setSidebarExpanded(expanded) }
     }
 
     private func setupHosts() {
@@ -543,9 +588,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         tabInsertionMarker.wantsLayer = true
         tabInsertionMarker.layer?.backgroundColor = NSColor.systemBlue.cgColor
         tabInsertionMarker.isHidden = true
-        sidebarToggle.setAccessibilityLabel(L10n.text("Collapse Sidebar"))
-        sidebarToggle.toolTip = L10n.text("Collapse Sidebar")
-        let header = horizontal([sidebarToggle, hostTab, sftpTab, between, tabViewport, more, quickMenu, reconnect], spacing: 6)
+        let header = horizontal([hostTab, sftpTab, between, tabViewport, more, quickMenu, reconnect], spacing: 6)
         header.translatesAutoresizingMaskIntoConstraints = false
         chrome.addSubview(header)
         closeFullScreenWindow.setAccessibilityLabel(L10n.text("Close Window"))
@@ -582,7 +625,9 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         setupHosts()
         setupVaultPage()
         let headings = vertical([heading, detail], spacing: 4)
-        let summary = horizontal([headings, NSView(), edit, delete, shell, files], spacing: 8)
+        let actions = [edit, delete, shell, files]
+        let summary = horizontal([headings, NSView()] + actions, spacing: 8)
+        let actionHeight = actions.map(\.intrinsicContentSize.height).max() ?? 0
         workspaceSummary = summary
         summarySeparator.boxType = .separator
         let stack = vertical([summary, summarySeparator, currentContent], spacing: 12)
@@ -596,6 +641,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         ]
         NSLayoutConstraint.activate(contentInsets + [
             summary.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            summary.heightAnchor.constraint(greaterThanOrEqualToConstant: actionHeight),
             summarySeparator.widthAnchor.constraint(equalTo: stack.widthAnchor),
             currentContent.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
@@ -673,7 +719,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
 
     private func titlebarButton(at point: NSPoint) -> NSButton? {
         guard chrome.bounds.contains(chrome.convert(point, from: nil)) else { return nil }
-        let buttons = [sidebarToggle, hostTab, sftpTab, newLocalTab, closeFullScreenWindow, leaveFullScreen]
+        let buttons = [hostTab, sftpTab, newLocalTab, closeFullScreenWindow, leaveFullScreen]
             + sessionCloseButtons.values + sessionButtons.values.map { $0 as NSButton }
         return buttons.first { button in
             guard button.window === window, button.isEnabled, !button.isHiddenOrHasHiddenAncestor,
@@ -931,11 +977,21 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         updateWorkspace()
     }
 
-    @objc private func toggleSidebar() {
-        sidebarCollapsed.toggle()
-        let title = L10n.text(sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar")
-        sidebarToggle.setAccessibilityLabel(title)
-        sidebarToggle.toolTip = title
+    private func dragSidebar(by offset: CGFloat, ended: Bool) {
+        guard !sidebarDivider.isHidden else { return }
+        let startWidth = sidebarCollapsed ? 0 : expandedSidebarWidth
+        let width = min(max(startWidth + offset, 0), expandedSidebarWidth)
+        if ended {
+            setSidebarExpanded(width >= expandedSidebarWidth / 2)
+        } else {
+            sidebarDragWidth = width
+            layoutPanels()
+        }
+    }
+
+    private func setSidebarExpanded(_ expanded: Bool) {
+        sidebarCollapsed = !expanded
+        sidebarDragWidth = nil
         layoutPanels()
     }
 
@@ -943,10 +999,14 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         let showInspector = active == nil && !vaultVisible && editor != nil
         let inFiles = tabs.contains { $0.id == active && $0.kind == .sftp }
         let canShowSidebar = (active == nil || inFiles) && (!showInspector || window.frame.width >= 1_020)
-        let showSidebar = canShowSidebar && !sidebarCollapsed
-        sidebarToggle.isHidden = !canShowSidebar
-        sidebar.isHidden = !showSidebar
-        workspaceLeading?.constant = showSidebar ? 204 : 0
+        if !canShowSidebar { sidebarDragWidth = nil }
+        let preferredWidth = sidebarDragWidth ?? (sidebarCollapsed ? 0 : expandedSidebarWidth)
+        let width = canShowSidebar ? preferredWidth : 0
+        sidebarDivider.isHidden = !canShowSidebar
+        sidebarDivider.atWindowEdge = width == 0
+        sidebarDivider.setAccessibilityValue(width)
+        sidebar.isHidden = width == 0
+        workspaceLeading?.constant = width
         inspector.isHidden = !showInspector
         workspaceTrailing?.constant = showInspector ? -332 : 0
     }
