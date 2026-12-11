@@ -4,6 +4,7 @@
 "%@: %@" = "%@：%@";
 "A host still uses this key. Change its authentication settings before removing the key." = "这把密钥仍被主机使用。请先修改相关主机的认证设置。";
 "A key with this name already exists." = "密钥名称已存在。";
+"A jump host is unavailable. Edit the host configuration to choose another." = "跳板主机不可用。请编辑主机配置并重新选择。";
 "Actions" = "操作";
 "Add Host" = "添加主机";
 "Add Tag" = "添加标签";
@@ -116,6 +117,7 @@
 "In Keychain" = "已保存在钥匙串";
 "Items: %lld" = "%lld 个项目";
 "Jump to" = "跳转到";
+"Jump Host" = "跳板主机";
 "Jump to Tab" = "跳转到页签";
 "Jump to Tab (⌘J)" = "跳转到页签（⌘J）";
 "Key Library" = "密钥库";
@@ -252,6 +254,7 @@
 "The directory has too many entries or the response is invalid." = "目录条目过多或响应无效。";
 "The directory is nested too deeply." = "目录层级过深。";
 "The key associated with this host is unavailable." = "此主机关联的密钥库项目不可用。";
+"The jump host route contains a loop." = "跳板主机配置存在循环引用。";
 "The key entry changed. Reconnect before saving the passphrase." = "密钥条目已更改，请重新连接后再保存口令。";
 "The local file size changed during transfer." = "传输期间本地文件大小发生变化。";
 "The local item will move to the Trash." = "本地项目将移到废纸篓。";
@@ -270,6 +273,7 @@
 "Top Level" = "顶级分组";
 "Transfer canceled" = "传输已取消";
 "Trust Host Key" = "信任此指纹";
+"Unavailable Jump Host" = "跳板主机不可用";
 "Undo" = "撤销";
 "Ungrouped" = "未分组";
 "UnionTech UOS" = "统信 UOS";

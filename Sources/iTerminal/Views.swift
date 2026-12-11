@@ -97,6 +97,10 @@ struct HostUpdate {
     var reuseCredential: Bool
 }
 
+private final class HostEditorForm: NSView {
+    override var isFlipped: Bool { true }
+}
+
 final class HostEditor: NSObject {
     private let original: Host
     let view = NSView()
@@ -106,6 +110,7 @@ final class HostEditor: NSObject {
     private let address = NSTextField()
     private let account = NSTextField()
     private let port = NSTextField()
+    private let jump = NSPopUpButton()
     private let choice = NSPopUpButton()
     private let vault = NSPopUpButton()
     private let keys: [VaultKey]
@@ -119,7 +124,7 @@ final class HostEditor: NSObject {
     private let feedback = label("", size: 12, color: .systemRed)
     private var chosenFile: URL?
 
-    init(host: Host, editing: Bool, keys: [VaultKey], groups: [(UUID, String)]) {
+    init(host: Host, editing: Bool, keys: [VaultKey], groups: [(UUID, String)], hosts: [Host]) {
         self.groups = groups
         self.keys = keys
         original = host
@@ -141,6 +146,37 @@ final class HostEditor: NSObject {
         group.addItem(withTitle: L10n.text("Ungrouped"))
         for entry in self.groups { group.addItem(withTitle: entry.title) }
         group.selectItem(at: self.groups.firstIndex { $0.id == host.groupID }.map { $0 + 1 } ?? 0)
+        let jumpCandidates = hosts.filter { candidate in
+            var target = host
+            target.jumpHostID = candidate.id
+            return (try? target.jumpHosts(in: hosts)) != nil
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let jumpLabel = L10n.text("Jump Host")
+        jump.setAccessibilityLabel(jumpLabel)
+        jump.addItem(withTitle: L10n.text("Use OpenSSH settings"))
+        let candidatesByTitle = Dictionary(grouping: jumpCandidates, by: \.title)
+        for candidate in jumpCandidates {
+            let showsAddress = candidate.name.isEmpty || candidate.name == candidate.address
+                || candidatesByTitle[candidate.title, default: []].count > 1
+            let title = showsAddress ? candidate.destination : candidate.title
+            let item = NSMenuItem(title: Self.compactJumpTitle(title), action: nil, keyEquivalent: "")
+            item.representedObject = candidate.id
+            item.toolTip = candidate.detail
+            jump.menu?.addItem(item)
+        }
+        if let id = host.jumpHostID {
+            if let item = jump.itemArray.first(where: { ($0.representedObject as? UUID) == id }) {
+                jump.select(item)
+            } else {
+                jump.addItem(withTitle: L10n.text("Unavailable Jump Host"))
+                let index = jump.numberOfItems - 1
+                jump.item(at: index)?.representedObject = id
+                jump.selectItem(at: index)
+            }
+        } else {
+            jump.selectItem(at: 0)
+        }
+        jump.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         distribution.addItem(withTitle: L10n.text("Auto-Detect"))
         for system in LinuxDistribution.allCases {
             distribution.addItem(withTitle: system.title)
@@ -170,6 +206,7 @@ final class HostEditor: NSObject {
         let grid = NSGridView(views: [
             [label(L10n.text("Address"), size: 12, weight: .semibold), NSView()],
             [label(L10n.text("Host")), address], [label(L10n.text("Port")), port],
+            [label(jumpLabel), jump],
             [label(L10n.text("General"), size: 12, weight: .semibold), NSView()],
             [label(L10n.text("Name")), name],
             [label(L10n.text("Group")), group],
@@ -185,8 +222,22 @@ final class HostEditor: NSObject {
         grid.rowSpacing = 7
         grid.rowAlignment = .firstBaseline
         grid.column(at: 0).xPlacement = .leading
+        grid.column(at: 0).width = 100
         grid.column(at: 1).xPlacement = .fill
         fileLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 78).isActive = true
+        let form = HostEditorForm()
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = form
+        form.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            form.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            form.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            form.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor)
+        ])
+        pin(grid, in: form, inset: 0)
         let heading = label(editing ? L10n.text("Edit Host") : L10n.text("Add Host"), size: 17, weight: .semibold)
         let close = button("", symbol: "xmark", target: self, action: #selector(cancel))
         close.setAccessibilityLabel(L10n.text("Close host editor"))
@@ -196,8 +247,8 @@ final class HostEditor: NSObject {
         let header = horizontal([heading, NSView(), close])
         let line = NSBox()
         line.boxType = .separator
-        let stack = vertical([header, line, grid, actions], spacing: 14)
-        for row in [header, line, grid, actions] {
+        let stack = vertical([header, line, scroll, actions], spacing: 14)
+        for row in [header, line, scroll, actions] {
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -206,9 +257,20 @@ final class HostEditor: NSObject {
             stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 16),
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -12)
+            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12)
         ])
         updateFields()
+    }
+
+    private static func compactJumpTitle(_ title: String) -> String {
+        let font = [NSAttributedString.Key.font: NSFont.menuFont(ofSize: 0)]
+        let maximumWidth: CGFloat = 160
+        var visible = String(title.prefix(48))
+        if visible == title, visible.size(withAttributes: font).width <= maximumWidth { return title }
+        while (visible + "…").size(withAttributes: font).width > maximumWidth {
+            visible.removeLast()
+        }
+        return visible + "…"
     }
 
     func focus() { view.window?.makeFirstResponder(address) }
@@ -284,6 +346,7 @@ final class HostEditor: NSObject {
         host.user = account.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let portText = port.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         host.port = portText.isEmpty ? nil : Int(portText)
+        host.jumpHostID = jump.selectedItem?.representedObject as? UUID
         if !portText.isEmpty && host.port == nil { throw AppError.message(L10n.text("The port must be between 1 and 65535.")) }
         host.authentication = authentication
         let groupIndex = group.indexOfSelectedItem - 1

@@ -39,6 +39,7 @@ struct Host: Codable, Identifiable {
     var secretID: UUID?
     var groupID: UUID?
     var vaultKeyID: UUID?
+    var jumpHostID: UUID?
     var linuxDistribution: LinuxDistribution?
     var tags: [String]?
     var tagIcons: [String: String]?
@@ -63,7 +64,28 @@ struct Host: Codable, Identifiable {
 
     private var distributionCacheKey: String { "linuxDistribution.\(id.uuidString)" }
 
-    var distributionEndpoint: String { "\(user)@\(address.lowercased())|\(port.map(String.init) ?? "")" }
+    var distributionEndpoint: String {
+        "\(user)@\(address.lowercased())|\(port.map(String.init) ?? "")"
+            + (jumpHostID.map { "|\($0.uuidString)" } ?? "")
+    }
+
+    // Ordered from the target's immediate jump host outward.
+    func jumpHosts(in hosts: [Host]) throws -> [Host] {
+        var route: [Host] = []
+        var visited: Set<UUID> = [id]
+        var nextID = jumpHostID
+        while let id = nextID {
+            guard visited.insert(id).inserted else {
+                throw AppError.message(L10n.text("The jump host route contains a loop."))
+            }
+            guard let next = hosts.first(where: { $0.id == id }) else {
+                throw AppError.message(L10n.text("A jump host is unavailable. Edit the host configuration to choose another."))
+            }
+            route.append(next)
+            nextID = next.jumpHostID
+        }
+        return route
+    }
 
     private var distributionRecord: [String: Any]? {
         let record = UserDefaults.standard.dictionary(forKey: distributionCacheKey)

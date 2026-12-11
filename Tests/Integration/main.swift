@@ -74,6 +74,48 @@ func exerciseHostTags() throws {
     try expect(host.tags == nil && host.displayTags.isEmpty, "Removing every tag must clear the saved tags.")
 }
 
+func exerciseJumpHosts(_ broker: PromptBroker, fixture: URL, credentialID: UUID) throws {
+    let config = fixture.appendingPathComponent("ssh_config")
+    let first = Host(address: "loopback", authentication: .localKey,
+                     identityPath: fixture.appendingPathComponent("jump key's file").path)
+    let middle = Host(address: "middle", authentication: .importedKey, secretID: credentialID, jumpHostID: first.id)
+    let target = Host(address: "routed", authentication: .importedKey, secretID: credentialID, jumpHostID: middle.id)
+    let restored = try JSONDecoder().decode(Host.self, from: JSONEncoder().encode(target))
+    let route = try restored.jumpHosts(in: [first, middle, target])
+    try expect(route.map(\.id) == [middle.id, first.id], "Saved jump hosts did not resolve in order.")
+    try expect((try? target.jumpHosts(in: [middle])) == nil, "A missing jump host should fail validation.")
+    var cyclic = first
+    cyclic.jumpHostID = target.id
+    try expect((try? target.jumpHosts(in: [cyclic, middle, target])) == nil, "A circular jump route should fail validation.")
+
+    func routedSession() -> SSHSession {
+        var jump: SSHSession?
+        for hop in route.reversed() {
+            jump = SSHSession(host: hop, broker: broker, configFile: config, jump: jump)
+        }
+        return SSHSession(host: target, broker: broker, configFile: config, jump: jump)
+    }
+
+    let shell = routedSession()
+    defer { DispatchQueue.main.sync { shell.stop() } }
+    let launch = try shell.prepare()
+    let process = Process()
+    let output = Pipe()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+    process.arguments = ["-T"] + launch.arguments + ["--", target.address, "printf jump-ok"]
+    process.environment = launch.environment
+    process.standardOutput = output
+    try shell.run(process)
+    let response = try output.fileHandleForReading.readToEnd()
+    process.waitUntilExit()
+    try expect(process.terminationStatus == 0 && response == Data("jump-ok".utf8), "SSH through saved jump hosts failed.")
+
+    let files = routedSession()
+    defer { DispatchQueue.main.sync { files.stop() } }
+    let client = try startSFTP(session: files)
+    _ = try client.directory(fixture.appendingPathComponent("remote").path)
+}
+
 func exercise(_ broker: PromptBroker) throws {
     try exerciseLinuxRecognition()
     try exerciseHostTags()
@@ -87,6 +129,7 @@ func exercise(_ broker: PromptBroker) throws {
     let stored = try Keychain.read(credentialID)
     try expect(stored?.privateKey == key && stored?.password == credential.password
                && stored?.passphrase == credential.passphrase, "Keychain round trip failed.")
+    try exerciseJumpHosts(broker, fixture: fixture, credentialID: credentialID)
 
     let quick = try Host.quickConnect("ssh://demo@[::1]:2222")
     try expect(quick.address == "::1" && quick.user == "demo" && quick.port == 2222, "Quick connect failed.")
@@ -370,7 +413,7 @@ do {
         do {
             try exercise(broker)
             DispatchQueue.main.sync { broker.shutdownListener() }
-            print("PASS: verified key passphrase saved only after success, reusable key passphrase, Keychain, saved-password helper, local and imported SSH keys, user certificate, SFTP files and directories, cross-host relay, rename, mkdir, remove, overwrite, cancel, first trust and changed host key.")
+            print("PASS: verified key passphrase saved only after success, reusable key passphrase, Keychain, saved-password helper, local and imported SSH keys, user certificate, jump host SSH and SFTP, SFTP files and directories, cross-host relay, rename, mkdir, remove, overwrite, cancel, first trust and changed host key.")
             exit(0)
         } catch {
             DispatchQueue.main.sync { broker.shutdownListener() }

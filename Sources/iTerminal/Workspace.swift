@@ -954,7 +954,8 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
 
     private func showEditor(host: Host, editing: Bool) {
         let editor = HostEditor(host: host, editing: editing, keys: catalog.keys,
-                                groups: orderedGroups.map { ($0.id, catalog.title($0)) })
+                                groups: orderedGroups.map { ($0.id, catalog.title($0)) },
+                                hosts: (try? store.load()) ?? hosts)
         editor.onSave = { [weak self] update, connect in
             guard let self else { return }
             let saved = try self.save(update, editing: editing)
@@ -1033,6 +1034,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         }
         host.tags = oldHost?.tags
         host.tagIcons = oldHost?.tagIcons
+        _ = try host.jumpHosts(in: changed)
         let oldSecret = oldHost?.secretID
         host.secretID = oldSecret
         if !update.reuseCredential {
@@ -1278,7 +1280,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     private func connectFileTab(_ id: UUID, to host: Host, left: Bool = false) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         do {
-            let session = SSHSession(host: try connectionHost(host), broker: try promptBroker())
+            let session = try connectionSession(host)
             if left { (tabs[index].content as? FileBrowser)?.startLeft(session) }
             else { tabs[index].host = host; tabs[index].content.start(session) }
             updateWorkspace()
@@ -1442,7 +1444,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             else {
                 guard let host = reusableHost(for: tab) else { return }
                 trackDistribution(in: shell, host: host, tabID: tab.id)
-                shell.start(SSHSession(host: try connectionHost(host), broker: try promptBroker()))
+                shell.start(try connectionSession(host))
             }
             let split = SplitSessionView(primary: tab.content, secondary: shell)
             tabs[index].content = split
@@ -1492,7 +1494,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             content.focus()
             return
         }
-        guard let broker else { return }
+        guard broker != nil else { return }
         let previous = tabs[index]
         if previous.host.address.isEmpty { return }
         if previous.host.secretID != nil, !hosts.contains(where: { $0.id == previous.host.id }) {
@@ -1504,9 +1506,9 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             connectFileTab(previous.id, to: host)
             return
         }
-        let resolved: Host
+        let session: SSHSession
         do {
-            resolved = try connectionHost(host)
+            session = try connectionSession(host)
         } catch {
             showError(error, in: window)
             return
@@ -1520,7 +1522,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         }
         tabs[index].content = content
         updateWorkspace()
-        content.start(SSHSession(host: resolved, broker: broker))
+        content.start(session)
         content.focus()
     }
 
@@ -1561,19 +1563,28 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             return
         }
         do {
-            let resolved = try connectionHost(host)
-            let prompt = try promptBroker()
+            let session = try connectionSession(host)
             let shell = ShellView()
             let tab = Tab(kind: kind, host: host, content: shell, displayTitle: unusedTabTitle(host.title))
             trackDistribution(in: shell, host: host, tabID: tab.id)
             tabs.append(tab)
             active = tab.id
             updateWorkspace()
-            tab.content.start(SSHSession(host: resolved, broker: prompt))
+            tab.content.start(session)
             tab.content.focus()
         } catch {
             showError(error, in: window)
         }
+    }
+
+    private func connectionSession(_ host: Host) throws -> SSHSession {
+        let route = host.jumpHostID == nil ? [] : try host.jumpHosts(in: store.load())
+        let broker = try promptBroker()
+        var jump: SSHSession?
+        for hop in route.reversed() {
+            jump = SSHSession(host: try connectionHost(hop), broker: broker, jump: jump)
+        }
+        return SSHSession(host: try connectionHost(host), broker: broker, jump: jump)
     }
 
     private func connectionHost(_ host: Host) throws -> Host {

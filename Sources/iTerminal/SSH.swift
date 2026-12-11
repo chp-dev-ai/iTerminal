@@ -310,30 +310,43 @@ final class SSHSession {
     let host: Host
     private let broker: PromptBroker
     private let configFile: URL?
+    private let jump: SSHSession?
     private let lock = NSLock()
     private var cancelled = false
     private var processes = [Process]()
     private var folder: String?
 
-    init(host: Host, broker: PromptBroker, configFile: URL? = nil) {
+    init(host: Host, broker: PromptBroker, configFile: URL? = nil, jump: SSHSession? = nil) {
         self.host = host
         self.broker = broker
         self.configFile = configFile
-    }
-
-    private var baseArguments: [String] {
-        (configFile.map { ["-F", $0.path] } ?? []) + host.arguments
+        self.jump = jump
     }
 
     func prepare() throws -> (arguments: [String], environment: [String: String]) {
         try host.validate()
+        let proxy = try jump.map { _ in
+            try sessionDirectory().appendingPathComponent("proxy")
+        }
+        var arguments = (configFile.map { ["-F", $0.path] } ?? []) + host.arguments
+        if let proxy {
+            arguments += ["-o", "ProxyCommand=\(proxy.path)", "-o", "ProxyUseFdpass=no"]
+        }
+        let config = try effectiveConfig(arguments: arguments)
+        if let jump, let proxy {
+            guard let hostname = config["hostname"], !hostname.isEmpty,
+                  let port = config["port"].flatMap(Int.init), (1...65535).contains(port) else {
+                throw AppError.message(L10n.text("OpenSSH could not read this host's configuration."))
+            }
+            try writeProxy(to: proxy, jump: jump, destination: "[\(hostname)]:\(port)")
+        }
         let credential = try Keychain.readForSession(host.secretID)
-        let config = try effectiveConfig()
-        let direct = config["proxyjump"] == nil && config["proxycommand"] == nil
+        // A managed proxy uses a different broker token for each hop.
+        let canMatchPassword = proxy != nil || (config["proxyjump"] == nil && config["proxycommand"] == nil)
         try DispatchQueue.main.sync {
             try checkActive()
-            broker.register(token, host: host, account: direct ? config["user"] : nil,
-                            hostname: direct ? config["hostname"] : nil, credential: credential)
+            broker.register(token, host: host, account: canMatchPassword ? config["user"] : nil,
+                            hostname: canMatchPassword ? config["hostname"] : nil, credential: credential)
         }
         var environment = ProcessInfo.processInfo.environment
         environment["SSH_ASKPASS"] = CommandLine.arguments[0]
@@ -342,7 +355,6 @@ final class SSHSession {
         environment["ITERMINAL_AUTH_TOKEN"] = token.uuidString
         environment["TERM"] = "xterm-256color"
         environment["LC_ALL"] = "en_US.UTF-8"
-        var arguments = baseArguments
         if host.authentication == .automatic || host.authentication == .localKey,
            config["addkeystoagent"] == "false", config["identityagent"] != "none",
            config["identityagent"] != nil || environment["SSH_AUTH_SOCK"] != nil {
@@ -373,11 +385,27 @@ final class SSHSession {
         Array(key.split(whereSeparator: \.isWhitespace).prefix(2))
     }
 
-    private func effectiveConfig() throws -> [String: String] {
+    private func writeProxy(to file: URL, jump: SSHSession, destination: String) throws {
+        let launch = try jump.prepare()
+        let arguments = ["/usr/bin/ssh", "-T", "-W", destination,
+                         "-o", "RemoteCommand=none", "-o", "ExitOnForwardFailure=yes",
+                         "-o", "ClearAllForwardings=yes", "-o", "PermitLocalCommand=no",
+                         "-o", "ForwardAgent=no", "-o", "ForwardX11=no"]
+            + launch.arguments + ["--", jump.host.address]
+        let command = arguments.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+            .joined(separator: " ")
+        // Only the private script path is expanded by OpenSSH. Credentials stay in the broker and agent.
+        let script = "#!/bin/sh\nexport ITERMINAL_AUTH_TOKEN=\(jump.token.uuidString)\nexec \(command)\n"
+        try checkActive()
+        try Data(script.utf8).write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+    }
+
+    private func effectiveConfig(arguments: [String]) throws -> [String: String] {
         let process = Process()
         let output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        process.arguments = ["-G", "-T"] + baseArguments + ["--", host.address]
+        process.arguments = ["-G", "-T"] + arguments + ["--", host.address]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         try run(process)
@@ -387,7 +415,7 @@ final class SSHSession {
         var values: [String: String] = [:]
         for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
             let parts = line.split(separator: " ", maxSplits: 1)
-            if parts.count == 2, ["user", "hostname", "proxyjump", "proxycommand", "identityagent", "addkeystoagent"].contains(parts[0]),
+            if parts.count == 2, ["user", "hostname", "port", "proxyjump", "proxycommand", "identityagent", "addkeystoagent"].contains(parts[0]),
                parts[1] != "none" || parts[0] == "identityagent" {
                 values[String(parts[0])] = String(parts[1])
             }
@@ -395,19 +423,18 @@ final class SSHSession {
         return values
     }
 
-    private func startAgent(privateKey: Data, environment: [String: String]) throws -> URL {
+    private func sessionDirectory() throws -> URL {
         lock.lock()
-        let directory: String
-        do {
-            guard !cancelled else { throw CancellationError() }
-            directory = try sshTempDirectory()
-            folder = directory
-        } catch {
-            lock.unlock()
-            throw error
-        }
-        lock.unlock()
-        let socket = directory + "/agent"
+        defer { lock.unlock() }
+        guard !cancelled else { throw CancellationError() }
+        let path = try folder ?? sshTempDirectory()
+        folder = path
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    private func startAgent(privateKey: Data, environment: [String: String]) throws -> URL {
+        let directory = try sessionDirectory()
+        let socket = directory.appendingPathComponent("agent").path
         let agent = Process()
         agent.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-agent")
         agent.arguments = ["-D", "-a", socket, "-t", "3600"]
@@ -465,7 +492,7 @@ final class SSHSession {
         let data = try output.fileHandleForReading.readToEnd() ?? Data()
         list.waitUntilExit()
         guard list.terminationStatus == 0, !data.isEmpty else { throw AppError.message(L10n.text("Could not read the public key for this private key.")) }
-        let file = URL(fileURLWithPath: directory).appendingPathComponent("identity.pub")
+        let file = directory.appendingPathComponent("identity.pub")
         try data.write(to: file, options: .atomic)
         return file
     }
@@ -495,6 +522,7 @@ final class SSHSession {
         lock.unlock()
         broker.unregister(token)
         for process in children where process.isRunning { process.terminate() }
+        jump?.stop()
         if let directory { try? FileManager.default.removeItem(atPath: directory) }
     }
 }

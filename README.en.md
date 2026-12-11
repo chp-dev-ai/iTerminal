@@ -51,6 +51,8 @@ The build script uses SwiftPM to produce an ad hoc-signed `dist/iTerminal.app`. 
 2. Double-click a host to open an SSH tab, or select it and click SFTP. To connect from the search field, enter `user@host` or `ssh://user@host:port`.
 3. Press `⌘T` to open a local terminal or `⌘J` to search and switch tabs. To stack two terminal panes, right-click a terminal tab and choose **Horizontal Split**.
 
+To connect through a jump host, save it first, then select it under **Jump Host** in the destination's settings. SSH and SFTP both use the selected route and authenticate separately to each host.
+
 In SFTP, use the left pane for a local directory or connect it to a second remote host. Overwriting a remote file requires the server to support OpenSSH's atomic rename extension.
 
 ## Tests and CI
