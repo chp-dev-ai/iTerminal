@@ -2,6 +2,7 @@
 
 "%@  ·  Port %@" = "%@  ·  端口 %@";
 "%@: %@" = "%@：%@";
+"%lld pt" = "%lld pt";
 "A host still uses this key. Change its authentication settings before removing the key." = "这把密钥仍被主机使用。请先修改相关主机的认证设置。";
 "A key with this name already exists." = "密钥名称已存在。";
 "Actions" = "操作";
@@ -16,6 +17,7 @@
 "An item with this name already exists locally. Choose another directory." = "本地已存在同名项目。请选择其他目录。";
 "An item with this name already exists on the remote host. Choose another directory." = "远程已存在同名项目。请选择其他目录。";
 "An item with this name already exists." = "已存在同名项目。";
+"Applies to open and new terminal tabs." = "同时应用于已打开和新建的终端页签。";
 "Authentication" = "认证方式";
 "Auto-Detect" = "自动识别";
 "Blank keeps saved credential" = "留空保留已保存的凭据";
@@ -69,6 +71,7 @@
 "Current tab" = "当前页签";
 "Cut" = "剪切";
 "Dark" = "深色";
+"Default Font Size" = "默认字体大小";
 "Delete" = "删除";
 "Delete “%@”?" = "删除「%@」？";
 "Delete…" = "删除…";
@@ -199,6 +202,7 @@
 "Replace" = "替换";
 "Replace file?" = "替换文件？";
 "Restart Terminal" = "重启终端";
+"Reset" = "重置";
 "Retry" = "重试";
 "SFTP %u: %@" = "SFTP %u：%@";
 "SSH Authentication · %@" = "SSH 认证 · %@";
@@ -224,6 +228,8 @@
 "Send to remote" = "传到远程";
 "Session disconnected" = "会话连接已关闭";
 "Session ended  ·  Exit status %d" = "会话已结束  ·  退出状态 %d";
+"Settings" = "设置";
+"Settings…" = "设置…";
 "Shared Key" = "共享密钥";
 "Shown in host settings" = "用于在主机配置中选择";
 "Sidebar Divider" = "侧边栏分隔线";
@@ -281,3 +287,22 @@
 "Uses SSH config and agent" = "使用 SSH 配置及代理";
 "Verify Host Key" = "验证主机指纹";
 "View" = "显示";
+"Appearance" = "外观";
+"Automatic" = "自动";
+"Bar" = "竖线";
+"Bell" = "按键蜂鸣声";
+"Blink" = "闪烁";
+"Block" = "方块";
+"Cursor Style" = "光标样式";
+"Default" = "默认";
+"Done" = "完成";
+"English" = "英文";
+"Forest" = "森林";
+"Language" = "语言";
+"Ocean" = "深海";
+"Play an alert sound when the terminal rings the bell." = "终端触发响铃时播放提示音";
+"Restart iTerminal to apply language changes." = "重新打开 iTerminal 后生效。";
+"Simplified Chinese" = "简体中文";
+"Theme" = "主题";
+"Underline" = "下划线";
+"Warm" = "暖阳";

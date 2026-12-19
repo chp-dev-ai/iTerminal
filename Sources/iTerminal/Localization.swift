@@ -1,5 +1,35 @@
 import Foundation
 
+enum AppLanguage: String, CaseIterable {
+    case automatic = "auto"
+    case simplifiedChinese = "zh-Hans"
+    case english = "en"
+
+    private static let preferenceKey = "appLanguage"
+
+    static var selected: Self {
+        get {
+            UserDefaults.standard.string(forKey: preferenceKey).flatMap(Self.init(rawValue:)) ?? .automatic
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: preferenceKey)
+        }
+    }
+
+    var resolvedCode: String {
+        switch self {
+        case .automatic:
+            let preferredLanguage = Locale.preferredLanguages.first ?? "en"
+            let language = Locale.Language(identifier: preferredLanguage).languageCode?.identifier
+            return language == "zh" ? "zh-Hans" : "en"
+        case .simplifiedChinese:
+            return "zh-Hans"
+        case .english:
+            return "en"
+        }
+    }
+}
+
 enum L10n {
     private static let bundle: Bundle? = {
         let resources: Bundle
@@ -9,9 +39,7 @@ enum L10n {
         resources = .main
         #endif
 
-        let preferredLanguage = Locale.preferredLanguages.first ?? "en"
-        let language = Locale.Language(identifier: preferredLanguage).languageCode?.identifier
-        let localization = language == "zh" ? "zh-Hans" : "en"
+        let localization = AppLanguage.selected.resolvedCode
         guard let directory = resources.localizations.first(where: { $0.caseInsensitiveCompare(localization) == .orderedSame }),
               let url = resources.url(forResource: directory, withExtension: "lproj") else { return nil }
         return Bundle(url: url)

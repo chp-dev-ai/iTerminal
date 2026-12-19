@@ -9,6 +9,13 @@ if environment["ITERMINAL_AUTH_SOCKET"] != nil {
 
 final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     private var workspaces = [ObjectIdentifier: Workspace]()
+    private lazy var settingsController: SettingsWindowController = {
+        let controller = SettingsWindowController()
+        controller.onFontSizeChange = { [weak self] in
+            self?.workspaces.values.forEach { $0.updateTerminalFont() }
+        }
+        return controller
+    }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = menu()
@@ -41,6 +48,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func newWindow() { openWorkspace() }
+    @objc private func openSettings() { settingsController.present() }
     @objc private func addHost() { activeWorkspace?.addHost() }
     @objc private func openLocal() { activeWorkspace?.openLocal() }
     @objc private func focusSearch() { activeWorkspace?.focusSearch() }
@@ -60,6 +68,8 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     private func menu() -> NSMenu {
         let menu = NSMenu()
         let application = NSMenu()
+        application.addItem(withTitle: L10n.text("Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
+        application.addItem(.separator())
         application.addItem(withTitle: L10n.text("Quit iTerminal"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(NSMenuItem())
         menu.items[0].submenu = application

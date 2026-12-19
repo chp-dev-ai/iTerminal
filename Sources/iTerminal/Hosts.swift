@@ -18,6 +18,19 @@ enum Authentication: String, Codable, CaseIterable {
     case localKey = "本机私钥"
     case importedKey = "钥匙串私钥"
 
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        if raw == "密钥库" {
+            self = .importedKey
+            return
+        }
+        guard let value = Self(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid authentication value: \(raw)")
+        }
+        self = value
+    }
+
     var title: String {
         switch self {
         case .automatic: return L10n.text("OpenSSH Settings")
@@ -192,6 +205,13 @@ enum Keychain {
          kSecAttrAccount as String: id.uuidString]
     }
 
+    private static func importedKeyFile(for id: UUID) -> URL {
+        URL.applicationSupportDirectory
+            .appendingPathComponent("com.iterminal.native", isDirectory: true)
+            .appendingPathComponent("ImportedKeys", isDirectory: true)
+            .appendingPathComponent(id.uuidString)
+    }
+
     static func save(_ credential: Credential, id: UUID) throws {
         var request = query(id)
         request[kSecValueData as String] = try JSONEncoder().encode(credential)
@@ -206,6 +226,10 @@ enum Keychain {
         request[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound,
+           let data = try? Data(contentsOf: importedKeyFile(for: id)) {
+            return try JSONDecoder().decode(Credential.self, from: data)
+        }
         guard status == errSecSuccess, let data = result as? Data else { throw error(status) }
         return try JSONDecoder().decode(Credential.self, from: data)
     }
@@ -236,7 +260,11 @@ enum Keychain {
         let data = try JSONEncoder().encode(credential)
         let changes = [kSecValueData as String: data]
         let status = SecItemUpdate(query(id) as CFDictionary, changes as CFDictionary)
-        guard status == errSecSuccess else { throw error(status) }
+        if status == errSecItemNotFound, FileManager.default.fileExists(atPath: importedKeyFile(for: id).path) {
+            try data.write(to: importedKeyFile(for: id), options: .atomic)
+        } else {
+            guard status == errSecSuccess else { throw error(status) }
+        }
         revision += 1
         sessionCache[id] = credential
     }
@@ -245,6 +273,7 @@ enum Keychain {
         guard let id else { return }
         let status = SecItemDelete(query(id) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw error(status) }
+        try? FileManager.default.removeItem(at: importedKeyFile(for: id))
         cacheLock.lock()
         revision += 1
         sessionCache.removeValue(forKey: id)

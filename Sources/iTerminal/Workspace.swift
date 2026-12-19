@@ -274,11 +274,16 @@ private final class SidebarDivider: WorkspaceDivider {
     }
 }
 
-private enum Skin: String, CaseIterable {
+enum Skin: String, CaseIterable {
     // Keep the stored preference independent of the displayed language.
     case dark = "深色"
     case light = "浅色"
     case system = "跟随系统"
+
+    static var selected: Self {
+        get { UserDefaults.standard.string(forKey: "skin").flatMap(Self.init(rawValue:)) ?? .dark }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "skin") }
+    }
 
     var title: String {
         switch self {
@@ -664,9 +669,23 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
 
     @objc private func changeTheme() {
         let skin = Skin.allCases[max(0, theme.indexOfSelectedItem)]
-        UserDefaults.standard.set(skin.rawValue, forKey: "skin")
+        Skin.selected = skin
         window.appearance = skin.appearance
         tabs.forEach { $0.content.updateAppearance() }
+    }
+
+    func applySettings() {
+        let skin = Skin.selected
+        theme.selectItem(at: Skin.allCases.firstIndex(of: skin) ?? 0)
+        window.appearance = skin.appearance
+        tabs.forEach {
+            $0.content.updateAppearance()
+            $0.content.updateFont()
+        }
+    }
+
+    func updateTerminalFont() {
+        applySettings()
     }
 
     private var selected: Host? {

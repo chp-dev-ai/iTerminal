@@ -28,12 +28,128 @@ enum TerminalScrollback: Int, CaseIterable {
     }
 }
 
+enum TerminalFontSize {
+    static let defaultSize = 13
+    static let range = 9...32
+    private static let preferenceKey = "terminalFontSize"
+
+    static var selected: Int {
+        get {
+            let stored = UserDefaults.standard.integer(forKey: preferenceKey)
+            return stored > 0 ? clamp(stored) : defaultSize
+        }
+        set {
+            UserDefaults.standard.set(clamp(newValue), forKey: preferenceKey)
+        }
+    }
+
+    static var font: NSFont {
+        .monospacedSystemFont(ofSize: CGFloat(selected), weight: .regular)
+    }
+
+    static func clamp(_ value: Int) -> Int {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
+}
+
+enum TerminalTheme: String, CaseIterable {
+    case defaultTheme = "default"
+    case ocean = "ocean"
+    case forest = "forest"
+    case warm = "warm"
+
+    private static let preferenceKey = "appTheme"
+
+    static var selected: Self {
+        get { UserDefaults.standard.string(forKey: preferenceKey).flatMap(Self.init(rawValue:)) ?? .defaultTheme }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: preferenceKey) }
+    }
+
+    var title: String {
+        switch self {
+        case .defaultTheme: return L10n.text("Default")
+        case .ocean: return L10n.text("Ocean")
+        case .forest: return L10n.text("Forest")
+        case .warm: return L10n.text("Warm")
+        }
+    }
+
+    func colors(dark: Bool) -> (background: NSColor, foreground: NSColor) {
+        switch (self, dark) {
+        case (.defaultTheme, true):
+            return (NSColor(srgbRed: 0.087, green: 0.105, blue: 0.155, alpha: 1),
+                    NSColor(srgbRed: 0.86, green: 0.91, blue: 0.90, alpha: 1))
+        case (.defaultTheme, false):
+            return (NSColor(srgbRed: 0.955, green: 0.965, blue: 0.985, alpha: 1),
+                    NSColor(srgbRed: 0.13, green: 0.20, blue: 0.18, alpha: 1))
+        case (.ocean, true):
+            return (NSColor(srgbRed: 0.06, green: 0.11, blue: 0.18, alpha: 1),
+                    NSColor(srgbRed: 0.82, green: 0.92, blue: 0.98, alpha: 1))
+        case (.ocean, false):
+            return (NSColor(srgbRed: 0.93, green: 0.96, blue: 0.99, alpha: 1),
+                    NSColor(srgbRed: 0.08, green: 0.18, blue: 0.30, alpha: 1))
+        case (.forest, true):
+            return (NSColor(srgbRed: 0.07, green: 0.12, blue: 0.10, alpha: 1),
+                    NSColor(srgbRed: 0.85, green: 0.94, blue: 0.87, alpha: 1))
+        case (.forest, false):
+            return (NSColor(srgbRed: 0.94, green: 0.97, blue: 0.94, alpha: 1),
+                    NSColor(srgbRed: 0.10, green: 0.24, blue: 0.15, alpha: 1))
+        case (.warm, true):
+            return (NSColor(srgbRed: 0.14, green: 0.11, blue: 0.10, alpha: 1),
+                    NSColor(srgbRed: 0.95, green: 0.90, blue: 0.82, alpha: 1))
+        case (.warm, false):
+            return (NSColor(srgbRed: 0.98, green: 0.96, blue: 0.92, alpha: 1),
+                    NSColor(srgbRed: 0.24, green: 0.17, blue: 0.12, alpha: 1))
+        }
+    }
+
+    var paletteDots: [NSColor] {
+        switch self {
+        case .defaultTheme:
+            return [.systemRed, .systemGreen, .systemOrange, .systemBlue, .systemPurple, .systemTeal]
+        case .ocean:
+            return [.systemTeal, .systemBlue, .systemIndigo, .systemCyan, .systemMint, .systemPurple]
+        case .forest:
+            return [.systemGreen, .systemMint, .systemTeal, .systemYellow, .systemOrange, .systemBrown]
+        case .warm:
+            return [.systemRed, .systemOrange, .systemYellow, .systemPink, .systemBrown, .systemIndigo]
+        }
+    }
+}
+
+enum TerminalCursorPreference {
+    private static let preferenceKey = "terminalCursorStyle"
+
+    static var selected: CursorStyle {
+        get {
+            UserDefaults.standard.string(forKey: preferenceKey).flatMap(CursorStyle.init(tagName:)) ?? .blinkBar
+        }
+        set {
+            UserDefaults.standard.set(newValue.tagName, forKey: preferenceKey)
+        }
+    }
+}
+
+enum TerminalBellPreference {
+    private static let preferenceKey = "terminalBellEnabled"
+
+    static var enabled: Bool {
+        get {
+            UserDefaults.standard.object(forKey: preferenceKey) as? Bool ?? true
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: preferenceKey)
+        }
+    }
+}
+
 protocol SessionView: AnyObject {
     var view: NSView { get }
     func start(_ session: SSHSession)
     func stop()
     func focus()
     func updateAppearance()
+    func updateFont()
 }
 
 private final class SSHOutputView: LocalProcessTerminalView {
@@ -71,11 +187,12 @@ final class ShellView: NSObject, SessionView, LocalProcessTerminalViewDelegate {
 
     override init() {
         let options = TerminalOptions(scrollback: TerminalScrollback.selected.rawValue)
-        terminal = SSHOutputView(frame: .zero, font: .monospacedSystemFont(ofSize: 13, weight: .regular),
-                                 options: options)
+        terminal = SSHOutputView(frame: .zero, font: TerminalFontSize.font, options: options)
         super.init()
         terminal.processDelegate = self
         terminal.translatesAutoresizingMaskIntoConstraints = false
+        terminal.bellStyle = TerminalBellPreference.enabled ? .sound : .none
+        terminal.getTerminal().setCursorStyle(TerminalCursorPreference.selected)
         let footer = NSView()
         footer.translatesAutoresizingMaskIntoConstraints = false
         pin(status, in: footer, inset: 10)
@@ -141,12 +258,18 @@ final class ShellView: NSObject, SessionView, LocalProcessTerminalViewDelegate {
 
     func updateAppearance() {
         let dark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        terminal.nativeBackgroundColor = dark
-            ? NSColor(srgbRed: 0.087, green: 0.105, blue: 0.155, alpha: 1)
-            : NSColor(srgbRed: 0.955, green: 0.965, blue: 0.985, alpha: 1)
-        terminal.nativeForegroundColor = dark
-            ? NSColor(srgbRed: 0.86, green: 0.91, blue: 0.90, alpha: 1)
-            : NSColor(srgbRed: 0.13, green: 0.20, blue: 0.18, alpha: 1)
+        let colors = TerminalTheme.selected.colors(dark: dark)
+        terminal.nativeBackgroundColor = colors.background
+        terminal.nativeForegroundColor = colors.foreground
+    }
+
+    func updateFont() {
+        let font = TerminalFontSize.font
+        if terminal.font != font {
+            terminal.font = font
+        }
+        terminal.bellStyle = TerminalBellPreference.enabled ? .sound : .none
+        terminal.getTerminal().setCursorStyle(TerminalCursorPreference.selected)
     }
 
     func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
@@ -762,6 +885,7 @@ final class FileBrowser: NSObject, SessionView, NSTableViewDataSource, NSTableVi
 
     func focus() { view.window?.makeFirstResponder(table) }
     func updateAppearance() {}
+    func updateFont() {}
 
     private func apply(_ listing: (String, [RemoteEntry])) {
         (directory, remoteListing) = listing
@@ -1253,4 +1377,5 @@ final class SplitSessionView: SessionView {
     func stop() { primary.stop(); secondary.stop() }
     func focus() { secondary.focus() }
     func updateAppearance() { primary.updateAppearance(); secondary.updateAppearance() }
+    func updateFont() { primary.updateFont(); secondary.updateFont() }
 }
