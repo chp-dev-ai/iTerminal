@@ -72,7 +72,7 @@ struct Host: Codable, Identifiable {
 
     var title: String { name.isEmpty ? address : name }
     var destination: String { user.isEmpty ? address : "\(user)@\(address)" }
-    var detail: String { port.map { L10n.format("%@  ·  Port %@", destination, String($0)) } ?? destination }
+    var detail: String { port.flatMap { $0 == 22 ? nil : L10n.format("%@  ·  Port %@", destination, String($0)) } ?? destination }
 
     private var distributionCacheKey: String { "linuxDistribution.\(id.uuidString)" }
 

@@ -112,6 +112,16 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func newWindow() { openWorkspace() }
+    @objc private func openAbout() {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "0.3.22"
+        let build = info["CFBundleVersion"] as? String ?? version
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "iTerminal",
+            .applicationVersion: version,
+            .version: build
+        ])
+    }
     @objc private func openSettings() { settingsController.present() }
     @objc private func addHost() { activeWorkspace?.addHost() }
     @objc private func openLocal() { activeWorkspace?.openLocal() }
@@ -132,6 +142,8 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     private func menu() -> NSMenu {
         let menu = NSMenu()
         let application = NSMenu()
+        application.addItem(withTitle: L10n.text("About iTerminal"), action: #selector(openAbout), keyEquivalent: "").target = self
+        application.addItem(.separator())
         application.addItem(withTitle: L10n.text("Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
         application.addItem(.separator())
         application.addItem(withTitle: L10n.text("Quit iTerminal"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")

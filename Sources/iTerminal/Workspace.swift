@@ -1,9 +1,8 @@
 import AppKit
 
 private let accent = NSColor(name: nil) { appearance in
-    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        ? NSColor(srgbRed: 0.47, green: 0.85, blue: 0.71, alpha: 1)
-        : NSColor(srgbRed: 0.06, green: 0.44, blue: 0.32, alpha: 1)
+    let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    return AppTheme.selected.palette(dark: dark).accent
 }
 
 private final class WorkspaceSurface: NSView {
@@ -26,14 +25,12 @@ private final class WorkspaceSurface: NSView {
 
     override func updateLayer() {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let palette = AppTheme.selected.palette(dark: dark)
         let color: NSColor
-        switch (dark, role) {
-        case (true, .chrome): color = NSColor(srgbRed: 0.105, green: 0.12, blue: 0.17, alpha: 1)
-        case (true, .sidebar): color = NSColor(srgbRed: 0.16, green: 0.18, blue: 0.24, alpha: 1)
-        case (true, .workspace): color = NSColor(srgbRed: 0.125, green: 0.145, blue: 0.20, alpha: 1)
-        case (false, .chrome): color = NSColor(srgbRed: 0.89, green: 0.91, blue: 0.95, alpha: 1)
-        case (false, .sidebar): color = NSColor(srgbRed: 0.925, green: 0.94, blue: 0.97, alpha: 1)
-        case (false, .workspace): color = NSColor(srgbRed: 0.97, green: 0.975, blue: 0.99, alpha: 1)
+        switch role {
+        case .chrome: color = palette.chrome
+        case .sidebar: color = palette.sidebar
+        case .workspace: color = palette.workspace
         }
         layer?.backgroundColor = color.cgColor
     }
@@ -163,8 +160,7 @@ private final class NavigationButton: NSButton {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let highlighted = cell?.isHighlighted == true
         if selected || highlighted {
-            let fill = dark ? NSColor(srgbRed: 0.22, green: 0.255, blue: 0.32, alpha: 1)
-                            : NSColor(srgbRed: 0.84, green: 0.88, blue: 0.94, alpha: 1)
+            let fill = AppTheme.selected.palette(dark: dark).navSelected
             fill.setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
         }
@@ -227,8 +223,7 @@ private class WorkspaceDivider: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let stroke = dark ? NSColor(srgbRed: 0.20, green: 0.23, blue: 0.30, alpha: 1)
-                          : NSColor(srgbRed: 0.81, green: 0.85, blue: 0.91, alpha: 1)
+        let stroke = AppTheme.selected.palette(dark: dark).divider
         stroke.setFill()
         strokeRect.fill()
     }
@@ -345,7 +340,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     private var sessionCloseButtons: [UUID: NSButton] = [:]
     private var displayedSessionIDs: [UUID] = []
     private let table = HostTableView()
-    private let search = NSSearchField()
+    private let search = PaddedSearchField()
     private let tally = label("", size: 11, color: .secondaryLabelColor)
     private let tabViewport = TabViewport()
     private let tabInsertionMarker = NSView()
@@ -387,7 +382,6 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     private var editor: HostEditor?
     private let emptyTitle = label(L10n.text("Add your first host"), size: 18, weight: .medium)
     private let emptyDetail = label(L10n.text("Open a connection from the sidebar or enter an SSH address."), size: 13, color: .secondaryLabelColor)
-    private let theme = NSPopUpButton()
     private let quickMenu = NSPopUpButton(frame: .zero, pullsDown: true)
     private lazy var newLocalTab = button("", symbol: "plus", target: self, action: #selector(openLocal))
     private lazy var hostTab = NavigationButton(L10n.text("Hosts"), symbol: "server.rack", height: 32,
@@ -399,11 +393,41 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     private lazy var vaultNavigation = NavigationButton(L10n.text("Key Library"), symbol: "key", height: 36,
                                                         target: self, action: #selector(showVault))
     private lazy var add = button(L10n.text("Add Host"), symbol: "plus", target: self, action: #selector(addHost))
-    private lazy var edit = button(L10n.text("Edit Host"), target: self, action: #selector(editHost))
-    private lazy var delete = button(L10n.text("Delete"), target: self, action: #selector(deleteHost))
-    private lazy var shell = button(L10n.text("Terminal"), symbol: "terminal", target: self, action: #selector(openShell))
-    private lazy var files = button("SFTP", symbol: "folder", target: self, action: #selector(openFiles))
-    private lazy var reconnect = button(L10n.text("Reconnect"), symbol: "arrow.clockwise", target: self, action: #selector(reconnectTab))
+    private lazy var edit: NSButton = {
+        let view = button("", symbol: "square.and.pencil", target: self, action: #selector(editHost))
+        view.toolTip = L10n.text("Edit Host")
+        view.setAccessibilityLabel(L10n.text("Edit Host"))
+        view.contentTintColor = .secondaryLabelColor
+        return view
+    }()
+    private lazy var delete: NSButton = {
+        let view = button("", symbol: "trash", target: self, action: #selector(deleteHost))
+        view.toolTip = L10n.text("Delete")
+        view.setAccessibilityLabel(L10n.text("Delete"))
+        view.contentTintColor = .secondaryLabelColor
+        return view
+    }()
+    private lazy var shell: NSButton = {
+        let view = button("", symbol: "terminal", target: self, action: #selector(openShell))
+        view.toolTip = L10n.text("Terminal")
+        view.setAccessibilityLabel(L10n.text("Terminal"))
+        view.bezelColor = accent
+        view.keyEquivalent = ""
+        return view
+    }()
+    private lazy var files: NSButton = {
+        let view = button("", symbol: "folder", target: self, action: #selector(openFiles))
+        view.toolTip = "SFTP"
+        view.setAccessibilityLabel("SFTP")
+        view.contentTintColor = .secondaryLabelColor
+        return view
+    }()
+    private lazy var reconnect: NSButton = {
+        let view = button("", symbol: "arrow.clockwise", target: self, action: #selector(reconnectTab))
+        view.toolTip = L10n.text("Reconnect")
+        view.setAccessibilityLabel(L10n.text("Reconnect"))
+        return view
+    }()
 
     override init() {
         do {
@@ -473,12 +497,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         setupSidebar()
         setupChrome()
         setupBody()
-        let savedSkin = UserDefaults.standard.string(forKey: "skin").flatMap(Skin.init(rawValue:)) ?? .dark
-        theme.addItems(withTitles: Skin.allCases.map(\.title))
-        theme.selectItem(at: Skin.allCases.firstIndex(of: savedSkin) ?? 0)
-        theme.target = self
-        theme.action = #selector(changeTheme)
-        changeTheme()
+        applySettings()
         updateGroups()
         updateTagPicker()
         updateHosts()
@@ -488,7 +507,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     private func setupSidebar() {
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .vertical)
-        let stack = vertical([hostsNavigation, vaultNavigation, spacer, theme], spacing: 4)
+        let stack = vertical([hostsNavigation, vaultNavigation, spacer], spacing: 4)
         for row in [hostsNavigation, vaultNavigation] {
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
@@ -514,7 +533,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         table.headerView = nil
-        table.rowHeight = 72
+        table.rowHeight = 80
         table.backgroundColor = .clear
         table.style = .inset
         table.dataSource = self
@@ -630,7 +649,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         setupHosts()
         setupVaultPage()
         let headings = vertical([heading, detail], spacing: 4)
-        let actions = [edit, delete, shell, files]
+        let actions = [shell, files, edit, delete]
         let summary = horizontal([headings, NSView()] + actions, spacing: 8)
         let actionHeight = actions.map(\.intrinsicContentSize.height).max() ?? 0
         workspaceSummary = summary
@@ -667,20 +686,24 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         ])
     }
 
-    @objc private func changeTheme() {
-        let skin = Skin.allCases[max(0, theme.indexOfSelectedItem)]
-        Skin.selected = skin
-        window.appearance = skin.appearance
-        tabs.forEach { $0.content.updateAppearance() }
-    }
-
     func applySettings() {
         let skin = Skin.selected
-        theme.selectItem(at: Skin.allCases.firstIndex(of: skin) ?? 0)
         window.appearance = skin.appearance
+        shell.bezelColor = accent
+        if let root = window.contentView {
+            refreshTheme(in: root)
+        }
         tabs.forEach {
             $0.content.updateAppearance()
             $0.content.updateFont()
+        }
+    }
+
+    private func refreshTheme(in view: NSView) {
+        view.needsDisplay = true
+        if view.wantsLayer { view.layer?.setNeedsDisplay() }
+        for subview in view.subviews {
+            refreshTheme(in: subview)
         }
     }
 
@@ -819,7 +842,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         let addButtonWidth: CGFloat = 34
         let count = displayedSessionIDs.count
         let available = tabViewport.bounds.width - addButtonWidth
-        tabSlotWidth = min(176, max(110, available / CGFloat(max(1, count))))
+        tabSlotWidth = min(220, max(120, available / CGFloat(max(1, count))))
         for (index, id) in displayedSessionIDs.enumerated() {
             let x = CGFloat(index) * tabSlotWidth
             let tabWidth = tabSlotWidth - 4
@@ -968,7 +991,9 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         shell.isHidden = current != nil || vaultVisible || selected == nil || editor != nil
         files.isHidden = shell.isHidden
         reconnect.isHidden = current == nil || current?.host.address.isEmpty == true && current?.kind == .sftp
-        reconnect.title = current?.kind == .local ? L10n.text("Restart Terminal") : L10n.text("Reconnect")
+        let reconnectLabel = current?.kind == .local ? L10n.text("Restart Terminal") : L10n.text("Reconnect")
+        reconnect.toolTip = reconnectLabel
+        reconnect.setAccessibilityLabel(reconnectLabel)
     }
 
     private func showEditor(host: Host, editing: Bool) {
@@ -1127,6 +1152,10 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         cell.update(host)
         cell.setTagChoices(row == table.selectedRow && editor == nil ? availableHostTags : nil)
         return cell
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        HostRowView()
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
@@ -1642,6 +1671,123 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     func windowWillClose(_ notification: Notification) { stopSessions(); onClose?() }
 }
 
+private final class PaddedSearchFieldCell: NSSearchFieldCell {
+    override func searchTextRect(forBounds rect: NSRect) -> NSRect {
+        let base = super.searchTextRect(forBounds: rect)
+        return NSRect(x: max(base.minX, 28), y: base.minY, width: max(0, base.width - max(0, 28 - base.minX)), height: base.height)
+    }
+
+    override func edit(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, event: NSEvent?) {
+        super.edit(withFrame: searchTextRect(forBounds: rect), in: controlView, editor: textObj, delegate: delegate, event: event)
+    }
+
+    override func select(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, start selStart: Int, length selLength: Int) {
+        super.select(withFrame: searchTextRect(forBounds: rect), in: controlView, editor: textObj, delegate: delegate, start: selStart, length: selLength)
+    }
+}
+
+private final class PaddedSearchField: NSSearchField {
+    override class var cellClass: AnyClass? {
+        get { PaddedSearchFieldCell.self }
+        set { super.cellClass = newValue }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        focusRingType = .none
+        wantsLayer = true
+        layer?.cornerRadius = 7
+        layer?.borderWidth = 1
+        updateBorder()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBorder()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        updateBorder()
+        return became
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        DispatchQueue.main.async { [weak self] in self?.updateBorder() }
+    }
+
+    private func updateBorder() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let focused = window?.firstResponder === currentEditor() || window?.firstResponder === self
+        if focused {
+            layer?.borderColor = accent.withAlphaComponent(dark ? 0.85 : 0.7).cgColor
+        } else {
+            layer?.borderColor = (dark ? NSColor(white: 1, alpha: 0.14) : NSColor(white: 0, alpha: 0.14)).cgColor
+        }
+    }
+}
+
+private final class HostRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        guard selectionHighlightStyle != .none else { return }
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let rect = bounds.insetBy(dx: 0, dy: 2)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 10, yRadius: 10)
+        let fill = AppTheme.selected.palette(dark: dark).rowSelected
+        fill.setFill()
+        path.fill()
+        let border = dark ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.06)
+        border.setStroke()
+        path.lineWidth = 1
+        path.stroke()
+        NSGraphicsContext.saveGraphicsState()
+        path.addClip()
+        let bar = NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)
+        accent.setFill()
+        bar.fill()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+}
+
+private final class TagPillView: NSView {
+    init(content: NSView) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.borderWidth = 0.5
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            content.topAnchor.constraint(equalTo: topAnchor, constant: 3),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3)
+        ])
+        updateColors()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
+    private func updateColors() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        layer?.backgroundColor = (dark ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.06)).cgColor
+        layer?.borderColor = (dark ? NSColor(white: 1, alpha: 0.12) : NSColor(white: 0, alpha: 0.09)).cgColor
+    }
+}
+
 private final class HostTableView: NSTableView {
     var onReturn: (() -> Void)?
 
@@ -1683,6 +1829,8 @@ private final class HostCell: NSView {
         icon.heightAnchor.constraint(equalTo: icon.widthAnchor).isActive = true
         let badge = WorkspaceSurface(.sidebar)
         badge.layer?.cornerRadius = 8
+        badge.layer?.borderWidth = 0.5
+        badge.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
         badge.widthAnchor.constraint(equalToConstant: 36).isActive = true
         badge.heightAnchor.constraint(equalToConstant: 36).isActive = true
         icon.translatesAutoresizingMaskIntoConstraints = false
@@ -1699,17 +1847,20 @@ private final class HostCell: NSView {
         addTagPicker.setAccessibilityLabel(L10n.text("Add Tag"))
         addTagPicker.toolTip = L10n.text("Add Tag")
         tagScroll.drawsBackground = false
-        tagScroll.hasHorizontalScroller = true
-        tagScroll.scrollerStyle = .overlay
-        tagScroll.autohidesScrollers = true
+        tagScroll.hasHorizontalScroller = false
+        tagScroll.hasVerticalScroller = false
         tagScroll.documentView = tagLine
         NSLayoutConstraint.activate([
             addTagPicker.widthAnchor.constraint(equalToConstant: 22),
-            addTagPicker.heightAnchor.constraint(equalToConstant: 18),
-            tagScroll.heightAnchor.constraint(equalToConstant: 18)
+            addTagPicker.heightAnchor.constraint(equalToConstant: 24),
+            tagScroll.heightAnchor.constraint(equalToConstant: 26)
         ])
         let words = vertical([title, detail, tags], spacing: 3)
-        pin(horizontal([badge, words], spacing: 12), in: self, inset: 7)
+        words.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let row = horizontal([badge, words], spacing: 12)
+        row.distribution = .fill
+        pin(row, in: self, inset: 7)
+        words.trailingAnchor.constraint(equalTo: row.trailingAnchor).isActive = true
         title.widthAnchor.constraint(lessThanOrEqualTo: words.widthAnchor).isActive = true
         detail.widthAnchor.constraint(lessThanOrEqualTo: words.widthAnchor).isActive = true
         tags.widthAnchor.constraint(equalTo: words.widthAnchor).isActive = true
@@ -1754,22 +1905,32 @@ private final class HostCell: NSView {
         tagLine.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (index, tag) in displayTags.enumerated() {
             let icon = tagIcon(for: tag, at: index)
-            let tagView = horizontal([icon, label(tag.name, size: 11, color: .secondaryLabelColor)], spacing: 4)
+            let nameLabel = label(tag.name, size: 11, color: .secondaryLabelColor)
+            nameLabel.setContentHuggingPriority(.required, for: .horizontal)
+            nameLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+            var items: [NSView] = [icon, nameLabel]
             if tagChoices != nil {
                 let remove = button("", symbol: "xmark", target: self, action: #selector(removeTag(_:)))
-                remove.image = remove.image?.withSymbolConfiguration(.init(pointSize: 9, weight: .regular))
+                remove.image = remove.image?.withSymbolConfiguration(.init(pointSize: 8.5, weight: .semibold))
                 remove.isBordered = false
+                remove.contentTintColor = .tertiaryLabelColor
                 remove.tag = index
                 let title = L10n.format("Remove tag “%@”", tag.name)
                 remove.setAccessibilityLabel(title)
                 remove.toolTip = title
-                remove.widthAnchor.constraint(equalToConstant: 16).isActive = true
-                remove.heightAnchor.constraint(equalToConstant: 16).isActive = true
-                tagView.addArrangedSubview(remove)
+                remove.widthAnchor.constraint(equalToConstant: 14).isActive = true
+                remove.heightAnchor.constraint(equalToConstant: 14).isActive = true
+                items.append(remove)
             }
-            tagLine.addArrangedSubview(tagView)
+            let tagView = horizontal(items, spacing: 5)
+            tagView.setContentHuggingPriority(.required, for: .horizontal)
+            tagView.setContentCompressionResistancePriority(.required, for: .horizontal)
+            tagLine.addArrangedSubview(TagPillView(content: tagView))
         }
-        tagLine.frame = NSRect(origin: .zero, size: tagLine.fittingSize)
+        tagLine.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 12)
+        tagLine.layoutSubtreeIfNeeded()
+        let size = tagLine.fittingSize
+        tagLine.frame = NSRect(x: 0, y: max(0, (26 - size.height) / 2), width: ceil(size.width) + 20, height: max(size.height, 22))
         tagScroll.contentView.scroll(to: .zero)
     }
 

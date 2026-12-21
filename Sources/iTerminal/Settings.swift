@@ -20,6 +20,7 @@ final class SettingsWindowController: NSWindowController {
     )
     private let languageHint = label(L10n.text("Restart iTerminal to apply language changes."), size: 11, color: .secondaryLabelColor)
 
+    private let appThemePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let themePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let previewBox = NSView()
     private let previewText = NSTextField(labelWithString: "dev@server ~ % ssh prod|")
@@ -45,7 +46,7 @@ final class SettingsWindowController: NSWindowController {
 
     init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 390),
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 428),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -70,6 +71,10 @@ final class SettingsWindowController: NSWindowController {
 
     private func setupUI() {
         guard let contentView = window?.contentView else { return }
+
+        appThemePopup.addItems(withTitles: AppTheme.allCases.map(\.title))
+        appThemePopup.target = self
+        appThemePopup.action = #selector(appThemeChanged(_:))
 
         themePopup.addItems(withTitles: TerminalTheme.allCases.map(\.title))
         themePopup.target = self
@@ -133,8 +138,9 @@ final class SettingsWindowController: NSWindowController {
 
         let rows: [(String, NSView)] = [
             (L10n.text("Appearance"), appearanceControl),
+            (L10n.text("App Theme"), appThemePopup),
             (L10n.text("Language"), languageStack),
-            (L10n.text("Theme"), themeStack),
+            (L10n.text("Terminal Theme"), themeStack),
             (L10n.text("Default Font Size"), fontControls),
             (L10n.text("Cursor Style"), cursorRow),
             (L10n.text("Bell"), bellRow)
@@ -151,7 +157,7 @@ final class SettingsWindowController: NSWindowController {
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 1).xPlacement = .fill
         grid.row(at: 2).yPlacement = .top
-        grid.row(at: 1).yPlacement = .top
+        grid.row(at: 3).yPlacement = .top
 
         doneButton.bezelColor = .controlAccentColor
         doneButton.keyEquivalent = "\r"
@@ -178,6 +184,13 @@ final class SettingsWindowController: NSWindowController {
         guard languages.indices.contains(sender.selectedSegment) else { return }
         AppLanguage.selected = languages[sender.selectedSegment]
         languageHint.isHidden = AppLanguage.selected == launchLanguage
+    }
+
+    @objc private func appThemeChanged(_ sender: NSPopUpButton) {
+        let index = max(0, sender.indexOfSelectedItem)
+        guard AppTheme.allCases.indices.contains(index) else { return }
+        AppTheme.selected = AppTheme.allCases[index]
+        onFontSizeChange?()
     }
 
     @objc private func themeChanged(_ sender: NSPopUpButton) {
@@ -237,6 +250,7 @@ final class SettingsWindowController: NSWindowController {
         appearanceControl.selectedSegment = skins.firstIndex(of: Skin.selected) ?? 0
         languageControl.selectedSegment = AppLanguage.allCases.firstIndex(of: AppLanguage.selected) ?? 0
         languageHint.isHidden = AppLanguage.selected == launchLanguage
+        appThemePopup.selectItem(at: AppTheme.allCases.firstIndex(of: AppTheme.selected) ?? 0)
         themePopup.selectItem(at: TerminalTheme.allCases.firstIndex(of: TerminalTheme.selected) ?? 0)
         syncFontSizeControls(TerminalFontSize.selected)
 

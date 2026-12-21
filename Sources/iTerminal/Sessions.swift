@@ -57,6 +57,12 @@ enum TerminalTheme: String, CaseIterable {
     case ocean = "ocean"
     case forest = "forest"
     case warm = "warm"
+    case dracula = "dracula"
+    case nord = "nord"
+    case tokyoNight = "tokyoNight"
+    case solarized = "solarized"
+    case monokai = "monokai"
+    case catppuccin = "catppuccin"
 
     private static let preferenceKey = "appTheme"
 
@@ -71,6 +77,12 @@ enum TerminalTheme: String, CaseIterable {
         case .ocean: return L10n.text("Ocean")
         case .forest: return L10n.text("Forest")
         case .warm: return L10n.text("Warm")
+        case .dracula: return L10n.text("Dracula")
+        case .nord: return L10n.text("Nord")
+        case .tokyoNight: return L10n.text("Tokyo Night")
+        case .solarized: return L10n.text("Solarized")
+        case .monokai: return L10n.text("Monokai")
+        case .catppuccin: return L10n.text("Catppuccin")
         }
     }
 
@@ -100,6 +112,42 @@ enum TerminalTheme: String, CaseIterable {
         case (.warm, false):
             return (NSColor(srgbRed: 0.98, green: 0.96, blue: 0.92, alpha: 1),
                     NSColor(srgbRed: 0.24, green: 0.17, blue: 0.12, alpha: 1))
+        case (.dracula, true):
+            return (NSColor(srgbRed: 0.157, green: 0.165, blue: 0.212, alpha: 1),
+                    NSColor(srgbRed: 0.973, green: 0.973, blue: 0.949, alpha: 1))
+        case (.dracula, false):
+            return (NSColor(srgbRed: 0.973, green: 0.969, blue: 0.992, alpha: 1),
+                    NSColor(srgbRed: 0.20, green: 0.18, blue: 0.28, alpha: 1))
+        case (.nord, true):
+            return (NSColor(srgbRed: 0.180, green: 0.204, blue: 0.251, alpha: 1),
+                    NSColor(srgbRed: 0.847, green: 0.871, blue: 0.914, alpha: 1))
+        case (.nord, false):
+            return (NSColor(srgbRed: 0.925, green: 0.937, blue: 0.957, alpha: 1),
+                    NSColor(srgbRed: 0.180, green: 0.204, blue: 0.251, alpha: 1))
+        case (.tokyoNight, true):
+            return (NSColor(srgbRed: 0.102, green: 0.106, blue: 0.149, alpha: 1),
+                    NSColor(srgbRed: 0.753, green: 0.792, blue: 0.961, alpha: 1))
+        case (.tokyoNight, false):
+            return (NSColor(srgbRed: 0.835, green: 0.839, blue: 0.859, alpha: 1),
+                    NSColor(srgbRed: 0.204, green: 0.231, blue: 0.345, alpha: 1))
+        case (.solarized, true):
+            return (NSColor(srgbRed: 0.0, green: 0.169, blue: 0.212, alpha: 1),
+                    NSColor(srgbRed: 0.514, green: 0.580, blue: 0.588, alpha: 1))
+        case (.solarized, false):
+            return (NSColor(srgbRed: 0.992, green: 0.965, blue: 0.890, alpha: 1),
+                    NSColor(srgbRed: 0.396, green: 0.482, blue: 0.514, alpha: 1))
+        case (.monokai, true):
+            return (NSColor(srgbRed: 0.153, green: 0.157, blue: 0.133, alpha: 1),
+                    NSColor(srgbRed: 0.973, green: 0.973, blue: 0.949, alpha: 1))
+        case (.monokai, false):
+            return (NSColor(srgbRed: 0.980, green: 0.980, blue: 0.961, alpha: 1),
+                    NSColor(srgbRed: 0.153, green: 0.157, blue: 0.133, alpha: 1))
+        case (.catppuccin, true):
+            return (NSColor(srgbRed: 0.118, green: 0.118, blue: 0.180, alpha: 1),
+                    NSColor(srgbRed: 0.804, green: 0.839, blue: 0.957, alpha: 1))
+        case (.catppuccin, false):
+            return (NSColor(srgbRed: 0.937, green: 0.945, blue: 0.961, alpha: 1),
+                    NSColor(srgbRed: 0.298, green: 0.310, blue: 0.412, alpha: 1))
         }
     }
 
@@ -113,6 +161,60 @@ enum TerminalTheme: String, CaseIterable {
             return [.systemGreen, .systemMint, .systemTeal, .systemYellow, .systemOrange, .systemBrown]
         case .warm:
             return [.systemRed, .systemOrange, .systemYellow, .systemPink, .systemBrown, .systemIndigo]
+        case .dracula:
+            return [
+                NSColor(srgbRed: 1.0, green: 0.333, blue: 0.333, alpha: 1),
+                NSColor(srgbRed: 0.314, green: 0.980, blue: 0.482, alpha: 1),
+                NSColor(srgbRed: 0.945, green: 0.980, blue: 0.549, alpha: 1),
+                NSColor(srgbRed: 0.741, green: 0.576, blue: 0.976, alpha: 1),
+                NSColor(srgbRed: 1.0, green: 0.475, blue: 0.776, alpha: 1),
+                NSColor(srgbRed: 0.545, green: 0.914, blue: 0.992, alpha: 1)
+            ]
+        case .nord:
+            return [
+                NSColor(srgbRed: 0.749, green: 0.380, blue: 0.416, alpha: 1),
+                NSColor(srgbRed: 0.639, green: 0.745, blue: 0.549, alpha: 1),
+                NSColor(srgbRed: 0.922, green: 0.796, blue: 0.545, alpha: 1),
+                NSColor(srgbRed: 0.506, green: 0.631, blue: 0.757, alpha: 1),
+                NSColor(srgbRed: 0.706, green: 0.557, blue: 0.678, alpha: 1),
+                NSColor(srgbRed: 0.533, green: 0.753, blue: 0.816, alpha: 1)
+            ]
+        case .tokyoNight:
+            return [
+                NSColor(srgbRed: 0.969, green: 0.463, blue: 0.557, alpha: 1),
+                NSColor(srgbRed: 0.620, green: 0.808, blue: 0.416, alpha: 1),
+                NSColor(srgbRed: 0.878, green: 0.686, blue: 0.408, alpha: 1),
+                NSColor(srgbRed: 0.478, green: 0.635, blue: 0.969, alpha: 1),
+                NSColor(srgbRed: 0.733, green: 0.604, blue: 0.969, alpha: 1),
+                NSColor(srgbRed: 0.490, green: 0.812, blue: 1.0, alpha: 1)
+            ]
+        case .solarized:
+            return [
+                NSColor(srgbRed: 0.863, green: 0.196, blue: 0.184, alpha: 1),
+                NSColor(srgbRed: 0.522, green: 0.600, blue: 0.0, alpha: 1),
+                NSColor(srgbRed: 0.710, green: 0.537, blue: 0.0, alpha: 1),
+                NSColor(srgbRed: 0.149, green: 0.545, blue: 0.824, alpha: 1),
+                NSColor(srgbRed: 0.424, green: 0.443, blue: 0.769, alpha: 1),
+                NSColor(srgbRed: 0.165, green: 0.631, blue: 0.596, alpha: 1)
+            ]
+        case .monokai:
+            return [
+                NSColor(srgbRed: 0.976, green: 0.149, blue: 0.447, alpha: 1),
+                NSColor(srgbRed: 0.651, green: 0.886, blue: 0.180, alpha: 1),
+                NSColor(srgbRed: 0.902, green: 0.859, blue: 0.455, alpha: 1),
+                NSColor(srgbRed: 0.400, green: 0.851, blue: 0.937, alpha: 1),
+                NSColor(srgbRed: 0.682, green: 0.506, blue: 1.0, alpha: 1),
+                NSColor(srgbRed: 0.992, green: 0.592, blue: 0.122, alpha: 1)
+            ]
+        case .catppuccin:
+            return [
+                NSColor(srgbRed: 0.953, green: 0.545, blue: 0.659, alpha: 1),
+                NSColor(srgbRed: 0.651, green: 0.890, blue: 0.631, alpha: 1),
+                NSColor(srgbRed: 0.976, green: 0.886, blue: 0.686, alpha: 1),
+                NSColor(srgbRed: 0.537, green: 0.706, blue: 0.980, alpha: 1),
+                NSColor(srgbRed: 0.796, green: 0.651, blue: 0.969, alpha: 1),
+                NSColor(srgbRed: 0.580, green: 0.886, blue: 0.835, alpha: 1)
+            ]
         }
     }
 }
