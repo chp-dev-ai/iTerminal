@@ -62,8 +62,66 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key><string>$version</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSDockTilePlugIn</key><string>iTerminalDockTilePlugIn.docktileplugin</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>iTerminal Host</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>LSHandlerRank</key><string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.iterminal.native.host</string>
+            </array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.iterminal.native.host</string>
+            <key>UTTypeDescription</key><string>iTerminal Host</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.json</string>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>iterminalhost</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST
+dock_plugin="$app/Contents/PlugIns/iTerminalDockTilePlugIn.docktileplugin"
+mkdir -p "$dock_plugin/Contents/MacOS"
+cat > "$dock_plugin/Contents/Info.plist" <<PLUGIN_PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleExecutable</key><string>iTerminalDockTilePlugIn</string>
+    <key>CFBundleIdentifier</key><string>com.iterminal.native.docktileplugin</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>iTerminalDockTilePlugIn</string>
+    <key>CFBundlePackageType</key><string>BNDL</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>$version</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSPrincipalClass</key><string>ITerminalDockTilePlugIn</string>
+</dict>
+</plist>
+PLUGIN_PLIST
+swiftc -O -parse-as-library -emit-library -Xlinker -bundle \
+    -target "$(uname -m)-apple-macos13.0" \
+    -module-name iTerminalDockTilePlugIn \
+    -o "$dock_plugin/Contents/MacOS/iTerminalDockTilePlugIn" \
+    Sources/DockTilePlugIn/DockTilePlugIn.swift
+codesign --force --sign - "$dock_plugin"
 codesign --force --sign - "$app"
 printf '%s\n' "$app"

@@ -40,6 +40,7 @@
 "Choose download location" = "选择下载位置";
 "Choose remote host" = "选择远程主机";
 "Choose the private key file to import again." = "请重新选择要导入的私钥文件。";
+"Clear Menu" = "清除菜单";
 "Close" = "关闭";
 "Close %@ tab" = "关闭 %@ 标签";
 "Close Tab" = "关闭标签";
@@ -147,6 +148,7 @@
 "New Window" = "新建窗口";
 "New connection or terminal" = "新建连接或终端";
 "No SSH keys imported" = "尚未导入 SSH 密钥";
+"No Recent Hosts" = "无最近打开的主机";
 "No matching hosts" = "没有匹配的主机";
 "None selected" = "未选择";
 "OK" = "确定";
@@ -185,6 +187,7 @@
 "Reading directory…" = "正在读取目录…";
 "Reading item…" = "正在读取项目…";
 "Reading the left directory…" = "正在读取左侧目录…";
+"Recent Hosts" = "最近打开";
 "Reconnect" = "重新连接";
 "Refresh" = "刷新";
 "Refresh local directory" = "刷新本地目录";

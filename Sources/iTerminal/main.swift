@@ -9,6 +9,8 @@ if environment["ITERMINAL_AUTH_SOCKET"] != nil {
 
 final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     private var workspaces = [ObjectIdentifier: Workspace]()
+    private var pendingOpenURLs: [URL] = []
+    private var didFinishLaunching = false
     private lazy var settingsController: SettingsWindowController = {
         let controller = SettingsWindowController()
         controller.onFontSizeChange = { [weak self] in
@@ -18,17 +20,78 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        didFinishLaunching = true
         NSApp.mainMenu = menu()
-        openWorkspace()
+        RecentHosts.clearSystemRecentDocumentsIfNeeded()
+        RecentHosts.syncDefaults()
+        let urls = pendingOpenURLs
+        pendingOpenURLs.removeAll()
+        if !urls.isEmpty {
+            openRecentHostURLs(urls)
+        } else {
+            openWorkspace()
+        }
+    }
+
+    func application(_ sender: NSApplication, open urls: [URL]) {
+        let hostURLs = urls.filter { $0.pathExtension.lowercased() == RecentHosts.fileExtension }
+        guard !hostURLs.isEmpty else { return }
+        if !didFinishLaunching {
+            pendingOpenURLs.append(contentsOf: hostURLs)
+            return
+        }
+        openRecentHostURLs(hostURLs)
     }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
         menu.addItem(withTitle: L10n.text("New Window"), action: #selector(newWindow), keyEquivalent: "").target = self
+        let recent = RecentHosts.loadEntries()
+        let recentMenu = NSMenu(title: L10n.text("Recent Hosts"))
+        for entry in recent {
+            let prefix = entry.record.sessionKind == .sftp ? "📁  " : "🖥  "
+            let item = recentMenu.addItem(withTitle: prefix + entry.record.title, action: #selector(openRecentHost(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = entry.url
+        }
+        if recent.isEmpty {
+            let empty = recentMenu.addItem(withTitle: L10n.text("No Recent Hosts"), action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+        } else {
+            recentMenu.addItem(.separator())
+            recentMenu.addItem(withTitle: L10n.text("Clear Menu"), action: #selector(clearRecentHosts), keyEquivalent: "").target = self
+        }
+        let recentItem = NSMenuItem(title: recentMenu.title, action: nil, keyEquivalent: "")
+        recentItem.submenu = recentMenu
+        menu.addItem(recentItem)
         return menu
     }
 
-    private func openWorkspace(duplicate: Host? = nil, local: Bool = false) {
+    @objc private func clearRecentHosts() {
+        RecentHosts.clearAll()
+    }
+
+    private func openRecentHostURLs(_ urls: [URL]) {
+        let targets = urls.compactMap { RecentHosts.resolve(url: $0) }
+        guard !targets.isEmpty else {
+            if workspaces.isEmpty { openWorkspace() }
+            return
+        }
+        let workspace = activeWorkspace ?? workspaces.values.first ?? openWorkspace()
+        workspace.window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        for target in targets {
+            workspace.connect(target.host, kind: target.kind)
+        }
+    }
+
+    @objc private func openRecentHost(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        openRecentHostURLs([url])
+    }
+
+    @discardableResult
+    private func openWorkspace(duplicate: Host? = nil, local: Bool = false) -> Workspace {
         let workspace = Workspace()
         let id = ObjectIdentifier(workspace)
         workspaces[id] = workspace
@@ -38,6 +101,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         if let duplicate { workspace.connect(duplicate, kind: .ssh) }
         else if local { workspace.openLocal() }
+        return workspace
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

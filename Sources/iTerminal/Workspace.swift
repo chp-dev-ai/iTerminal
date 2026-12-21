@@ -1074,6 +1074,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             throw error
         }
         hosts = changed
+        if editing { RecentHosts.syncSavedHost(host) }
         if !editing { tagPicker.selectItem(at: 0) }
         updateTagPicker()
         if let oldHost, oldHost.distributionEndpoint != host.distributionEndpoint { oldHost.forgetDistribution() }
@@ -1211,6 +1212,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
                 let changed = self.hosts.filter { $0.id != selected.id }
                 try self.store.save(changed)
                 self.hosts = changed
+                RecentHosts.removeHost(id: selected.id)
                 self.updateTagPicker()
                 selected.forgetDistribution()
                 self.updateHosts()
@@ -1300,6 +1302,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             let session = SSHSession(host: try connectionHost(host), broker: try promptBroker())
             if left { (tabs[index].content as? FileBrowser)?.startLeft(session) }
             else { tabs[index].host = host; tabs[index].content.start(session) }
+            RecentHosts.record(host, kind: .sftp, savedHosts: hosts)
             updateWorkspace()
             tabs[index].content.focus()
         } catch {
@@ -1589,6 +1592,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             active = tab.id
             updateWorkspace()
             tab.content.start(SSHSession(host: resolved, broker: prompt))
+            RecentHosts.record(host, kind: kind, savedHosts: hosts)
             tab.content.focus()
         } catch {
             showError(error, in: window)
