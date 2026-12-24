@@ -476,7 +476,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             chrome.topAnchor.constraint(equalTo: root.topAnchor),
             chrome.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             chrome.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            chrome.heightAnchor.constraint(equalToConstant: 48),
+            chrome.heightAnchor.constraint(equalToConstant: 42),
             sidebar.topAnchor.constraint(equalTo: chrome.bottomAnchor),
             sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             sidebar.trailingAnchor.constraint(equalTo: body.leadingAnchor),
@@ -636,7 +636,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         NSLayoutConstraint.activate([
             header.leadingAnchor.constraint(equalTo: chrome.leadingAnchor, constant: 86),
             header.trailingAnchor.constraint(equalTo: chrome.trailingAnchor, constant: -12),
-            header.topAnchor.constraint(equalTo: chrome.topAnchor, constant: 3),
+            header.centerYAnchor.constraint(equalTo: chrome.centerYAnchor, constant: -0.5),
             tabViewport.heightAnchor.constraint(equalToConstant: 34),
             divider.leadingAnchor.constraint(equalTo: chrome.leadingAnchor),
             divider.trailingAnchor.constraint(equalTo: chrome.trailingAnchor),
@@ -937,6 +937,7 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
                                 (L10n.text("Duplicate in New Window"), #selector(duplicateWindowFromMenu(_:))),
                                 (L10n.text("Rename"), #selector(renameFromMenu(_:))),
                                 (L10n.text("Horizontal Split"), #selector(splitFromMenu(_:))),
+                                (L10n.text("Vertical Split"), #selector(verticalSplitFromMenu(_:))),
                                 (L10n.text("Close"), #selector(closeFromMenu(_:)))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
@@ -1481,13 +1482,25 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { return }
             self.tabs[index].displayTitle = name
+            (self.tabs[index].content as? ShellView)?.suggestedFilename = name
             self.updateWorkspace()
         }
     }
 
     @objc private func splitFromMenu(_ item: NSMenuItem) {
-        guard let tab = tab(from: item), let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        guard let tab = tab(from: item) else { return }
+        split(tab: tab, vertical: false)
+    }
+
+    @objc private func verticalSplitFromMenu(_ item: NSMenuItem) {
+        guard let tab = tab(from: item) else { return }
+        split(tab: tab, vertical: true)
+    }
+
+    private func split(tab: Tab, vertical: Bool) {
+        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         let shell = ShellView()
+        shell.suggestedFilename = tab.title
         do {
             if tab.kind == .local { shell.startLocal() }
             else {
@@ -1495,12 +1508,29 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
                 trackDistribution(in: shell, host: host, tabID: tab.id)
                 shell.start(SSHSession(host: try connectionHost(host), broker: try promptBroker()))
             }
-            let split = SplitSessionView(primary: tab.content, secondary: shell)
+            let split = SplitSessionView(primary: tab.content, secondary: shell, vertical: vertical)
+            split.setPaneCloseHandler { [weak self, id = tab.id] pane in
+                self?.closeSplitPane(pane, in: id)
+            }
             tabs[index].content = split
             active = tab.id
             updateWorkspace()
             split.focus()
         } catch { showError(error, in: window) }
+    }
+
+    private func closeSplitPane(_ pane: ShellView, in tabID: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == tabID }),
+              let split = tabs[index].content as? SplitSessionView else { return }
+        let result = split.removing(target: pane)
+        guard result.removed else { return }
+        if let remainingShell = result.remaining as? ShellView {
+            remainingShell.onClosePane = nil
+        }
+        tabs[index].content = result.remaining
+        active = tabID
+        updateWorkspace()
+        result.remaining.focus()
     }
 
     @objc private func closeFromMenu(_ item: NSMenuItem) {
@@ -1513,6 +1543,13 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     }
 
     @objc func closeActive() {
+        if let active,
+           let tab = tabs.first(where: { $0.id == active }),
+           let split = tab.content as? SplitSessionView,
+           let pane = split.focusedLeaf(for: window.firstResponder) {
+            closeSplitPane(pane, in: active)
+            return
+        }
         if let active { close(active) } else { window.performClose(nil) }
     }
 
@@ -1533,10 +1570,17 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     }
 
     @objc private func reconnectTab() {
-        guard let index = tabs.firstIndex(where: { $0.id == active }) else { return }
+        guard let active else { return }
+        reconnect(tabID: active)
+    }
+
+    private func reconnect(tabID: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         if tabs[index].kind == .local {
             tabs[index].content.stop()
             let content = ShellView()
+            content.suggestedFilename = tabs[index].title
+            content.onReconnect = { [weak self] in self?.reconnect(tabID: tabID) }
             tabs[index].content = content
             updateWorkspace()
             content.startLocal()
@@ -1564,6 +1608,8 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
         }
         previous.content.stop()
         let content = ShellView()
+        content.suggestedFilename = previous.title
+        content.onReconnect = { [weak self] in self?.reconnect(tabID: previous.id) }
         trackDistribution(in: content, host: host, tabID: previous.id)
         tabs[index].host = host
         if host.distributionEndpoint != previous.host.distributionEndpoint {
@@ -1616,6 +1662,8 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
             let prompt = try promptBroker()
             let shell = ShellView()
             let tab = Tab(kind: kind, host: host, content: shell, displayTitle: unusedTabTitle(host.title))
+            shell.suggestedFilename = tab.title
+            shell.onReconnect = { [weak self, id = tab.id] in self?.reconnect(tabID: id) }
             trackDistribution(in: shell, host: host, tabID: tab.id)
             tabs.append(tab)
             active = tab.id
@@ -1649,6 +1697,8 @@ final class Workspace: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTabl
     @objc func openLocal() {
         let content = ShellView()
         let tab = Tab(kind: .local, host: Host(), content: content, displayTitle: unusedTabTitle(SessionKind.local.title))
+        content.suggestedFilename = tab.title
+        content.onReconnect = { [weak self, id = tab.id] in self?.reconnect(tabID: id) }
         tabs.append(tab)
         active = tab.id
         updateWorkspace()

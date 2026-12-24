@@ -254,8 +254,100 @@ protocol SessionView: AnyObject {
     func updateFont()
 }
 
+private struct ANSIEscapeStripper {
+    private enum State { case ground, escape, csi, osc, oscEscape }
+    private var state: State = .ground
+
+    mutating func process(_ bytes: ArraySlice<UInt8>) -> [UInt8] {
+        var output = [UInt8]()
+        output.reserveCapacity(bytes.count)
+        for byte in bytes {
+            switch state {
+            case .ground:
+                if byte == 0x1B {
+                    state = .escape
+                } else if byte == 0x0D || byte == 0x07 {
+                    continue
+                } else {
+                    output.append(byte)
+                }
+            case .escape:
+                if byte == 0x5B { // '['
+                    state = .csi
+                } else if byte == 0x5D { // ']'
+                    state = .osc
+                } else if byte == 0x28 || byte == 0x29 || byte == 0x2A || byte == 0x2B {
+                    // Character set selection, consume next byte via simple escape fallback
+                    state = .ground
+                } else {
+                    state = .ground
+                }
+            case .csi:
+                if byte >= 0x40 && byte <= 0x7E {
+                    state = .ground
+                }
+            case .osc:
+                if byte == 0x07 {
+                    state = .ground
+                } else if byte == 0x1B {
+                    state = .oscEscape
+                }
+            case .oscEscape:
+                state = byte == 0x5C ? .ground : .osc
+            }
+        }
+        return output
+    }
+}
+
+private final class TerminalOutputLogger {
+    let url: URL
+    private let fileHandle: FileHandle
+    private let queue = DispatchQueue(label: "com.iterminal.native.output-logger", qos: .utility)
+    private var stripper = ANSIEscapeStripper()
+    private var closed = false
+    var onError: ((Error) -> Void)?
+
+    init(url: URL) throws {
+        self.url = url
+        if !FileManager.default.createFile(atPath: url.path, contents: nil, attributes: nil) {
+            throw AppError.message(L10n.format("Could not start output logging: %@", url.lastPathComponent))
+        }
+        self.fileHandle = try FileHandle(forWritingTo: url)
+    }
+
+    func append(_ slice: ArraySlice<UInt8>) {
+        let chunk = Array(slice)
+        queue.async { [weak self] in
+            guard let self, !self.closed else { return }
+            let clean = self.stripper.process(chunk[...])
+            guard !clean.isEmpty else { return }
+            do {
+                try self.fileHandle.write(contentsOf: clean)
+            } catch {
+                self.closed = true
+                try? self.fileHandle.close()
+                DispatchQueue.main.async { [weak self] in
+                    self?.onError?(error)
+                }
+            }
+        }
+    }
+
+    func close() {
+        queue.sync {
+            guard !closed else { return }
+            closed = true
+            try? fileHandle.synchronize()
+            try? fileHandle.close()
+        }
+    }
+}
+
 private final class SSHOutputView: LocalProcessTerminalView {
     var onDistribution: ((LinuxDistribution) -> Void)?
+    var onRequestMenu: (() -> NSMenu?)?
+    var onOutput: ((ArraySlice<UInt8>) -> Void)?
     private var detector: LinuxWelcomeDetector?
     private var welcomeDeadline: DispatchTime?
 
@@ -265,6 +357,7 @@ private final class SSHOutputView: LocalProcessTerminalView {
     }
 
     override func dataReceived(slice: ArraySlice<UInt8>) {
+        onOutput?(slice)
         super.dataReceived(slice: slice)
         guard detector != nil else { return }
         let now = DispatchTime.now()
@@ -274,14 +367,39 @@ private final class SSHOutputView: LocalProcessTerminalView {
         if let system = detector?.feed(slice) { onDistribution?(system) }
         if detector?.remaining == 0 { detector = nil }
     }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onRequestMenu?() ?? super.menu(for: event)
+    }
 }
 
-final class ShellView: NSObject, SessionView, LocalProcessTerminalViewDelegate {
+final class ShellView: NSObject, SessionView, LocalProcessTerminalViewDelegate, NSMenuItemValidation {
     let view = NSView()
     private let terminal: SSHOutputView
     private let status = label(L10n.text("Connecting via SSH…"), size: 12, color: .secondaryLabelColor)
+    private let logStatus = label("", size: 11, color: .systemRed)
+    private lazy var closePaneButton: NSButton = {
+        let view = button("", symbol: "xmark", target: self, action: #selector(closePane(_:)))
+        view.isBordered = false
+        view.controlSize = .small
+        view.contentTintColor = .secondaryLabelColor
+        view.toolTip = L10n.text("Close Split Pane")
+        view.setAccessibilityLabel(L10n.text("Close Split Pane"))
+        view.isHidden = true
+        return view
+    }()
     private var session: SSHSession?
+    private var logger: TerminalOutputLogger?
     private var running = false
+    private var connecting = false
+    private var isLocal = false
+    private var hasStarted = false
+    private var reconnectKeyMonitor: Any?
+    var suggestedFilename: String?
+    var onReconnect: (() -> Void)?
+    var onClosePane: (() -> Void)? {
+        didSet { closePaneButton.isHidden = onClosePane == nil }
+    }
     var onDistribution: ((LinuxDistribution) -> Void)? {
         get { terminal.onDistribution }
         set { terminal.onDistribution = newValue }
@@ -295,9 +413,14 @@ final class ShellView: NSObject, SessionView, LocalProcessTerminalViewDelegate {
         terminal.translatesAutoresizingMaskIntoConstraints = false
         terminal.bellStyle = TerminalBellPreference.enabled ? .sound : .none
         terminal.getTerminal().setCursorStyle(TerminalCursorPreference.selected)
+        terminal.onRequestMenu = { [weak self] in self?.contextMenu() }
+        terminal.onOutput = { [weak self] slice in self?.logger?.append(slice) }
+        logStatus.isHidden = true
+        logStatus.setContentHuggingPriority(.required, for: .horizontal)
         let footer = NSView()
         footer.translatesAutoresizingMaskIntoConstraints = false
-        pin(status, in: footer, inset: 10)
+        let footerStack = horizontal([status, NSView(), logStatus, closePaneButton], spacing: 8)
+        pin(footerStack, in: footer, inset: 10)
         view.addSubview(terminal)
         view.addSubview(footer)
         NSLayoutConstraint.activate([
@@ -311,13 +434,253 @@ final class ShellView: NSObject, SessionView, LocalProcessTerminalViewDelegate {
         ])
     }
 
+    deinit {
+        removeReconnectKeyMonitor()
+    }
+
+    private func installReconnectKeyMonitor() {
+        guard reconnectKeyMonitor == nil else { return }
+        reconnectKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self,
+                  let window = self.view.window,
+                  event.window === window,
+                  window.attachedSheet == nil,
+                  window.firstResponder === self.terminal else {
+                return event
+            }
+            let isReturn = event.keyCode == 36 || event.keyCode == 76
+            let unmodified = event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+            if isReturn && unmodified && self.reconnectIfDisconnected() {
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeReconnectKeyMonitor() {
+        if let monitor = reconnectKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            reconnectKeyMonitor = nil
+        }
+    }
+
+    private func contextMenu() -> NSMenu {
+        let menu = NSMenu()
+        let items: [(String, Selector, AnyObject)] = [
+            (L10n.text("Copy"), #selector(copySelection(_:)), self),
+            (L10n.text("Paste"), #selector(pasteClipboard(_:)), self)
+        ]
+        for (title, action, target) in items {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = target
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let findItem = NSMenuItem(title: L10n.text("Find…"), action: #selector(showFindBar(_:)), keyEquivalent: "f")
+        findItem.target = self
+        menu.addItem(findItem)
+        menu.addItem(.separator())
+        for (title, action) in [
+            (L10n.text("Print…"), #selector(printTerminal(_:))),
+            (L10n.text("Save As…"), #selector(saveTerminalAs(_:)))
+        ] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        let logItem = NSMenuItem(
+            title: logger == nil ? L10n.text("Log Output to File…") : L10n.text("Stop Logging Output"),
+            action: #selector(toggleOutputLogging(_:)),
+            keyEquivalent: ""
+        )
+        logItem.target = self
+        menu.addItem(logItem)
+        if onClosePane != nil {
+            menu.addItem(.separator())
+            let closeItem = NSMenuItem(title: L10n.text("Close Split Pane"), action: #selector(closePane(_:)), keyEquivalent: "")
+            closeItem.target = self
+            menu.addItem(closeItem)
+        }
+        return menu
+    }
+
+    @objc private func closePane(_ sender: Any?) {
+        onClosePane?()
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(copySelection(_:)):
+            return hasSelection
+        case #selector(pasteClipboard(_:)):
+            return running && !(NSPasteboard.general.string(forType: .string)?.isEmpty ?? true)
+        case #selector(showFindBar(_:)):
+            return true
+        case #selector(toggleOutputLogging(_:)):
+            return logger != nil || running
+        case #selector(printTerminal(_:)), #selector(saveTerminalAs(_:)):
+            return !terminalBufferText().isEmpty
+        default:
+            return true
+        }
+    }
+
+    @objc private func showFindBar(_ sender: Any?) {
+        let item = NSMenuItem()
+        item.tag = Int(NSFindPanelAction.showFindPanel.rawValue)
+        terminal.performFindPanelAction(item)
+    }
+
+    @objc private func toggleOutputLogging(_ sender: Any?) {
+        if logger != nil {
+            stopOutputLogging()
+            return
+        }
+        guard running else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText, .log]
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let baseName = (suggestedFilename ?? "terminal")
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        panel.nameFieldStringValue = "\(baseName.isEmpty ? "terminal" : baseName)-\(formatter.string(from: Date())).log"
+        let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return }
+            self.startOutputLogging(to: url)
+        }
+        if let window = view.window {
+            panel.beginSheetModal(for: window, completionHandler: handleResponse)
+        } else {
+            handleResponse(panel.runModal())
+        }
+    }
+
+    private func startOutputLogging(to url: URL) {
+        stopOutputLogging()
+        do {
+            let newLogger = try TerminalOutputLogger(url: url)
+            newLogger.onError = { [weak self] error in
+                guard let self else { return }
+                self.stopOutputLogging()
+                showError(AppError.message(L10n.format("Output logging stopped: %@", error.localizedDescription)), in: self.view.window)
+            }
+            logger = newLogger
+            logStatus.stringValue = "● " + L10n.format("Logging: %@", url.lastPathComponent)
+            logStatus.toolTip = url.path
+            logStatus.isHidden = false
+        } catch {
+            showError(AppError.message(L10n.format("Could not start output logging: %@", error.localizedDescription)), in: view.window)
+        }
+    }
+
+    private func stopOutputLogging() {
+        logger?.close()
+        logger = nil
+        logStatus.stringValue = ""
+        logStatus.toolTip = nil
+        logStatus.isHidden = true
+    }
+
+    private var hasSelection: Bool {
+        terminal.selection.active && terminal.selection.hasSelectionRange && !terminal.selection.getSelectedText().isEmpty
+    }
+
+    private func terminalBufferText() -> String {
+        let data = terminal.getTerminal().getBufferAsData(kind: .active, encoding: .utf8)
+        let text = String(decoding: data, as: UTF8.self)
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        while let last = lines.last, last.isEmpty {
+            lines.removeLast()
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    @objc private func copySelection(_ sender: Any?) {
+        guard hasSelection else { return }
+        terminal.copy(sender ?? self)
+    }
+
+    @objc private func pasteClipboard(_ sender: Any?) {
+        guard running else { return }
+        terminal.paste(sender ?? self)
+    }
+
+    @objc private func printTerminal(_ sender: Any?) {
+        let text = terminalBufferText()
+        guard !text.isEmpty else { return }
+        let printInfo = NSPrintInfo.shared.copy() as! NSPrintInfo
+        printInfo.horizontalPagination = .fit
+        printInfo.verticalPagination = .automatic
+        printInfo.isHorizontallyCentered = false
+        printInfo.isVerticallyCentered = false
+        let width = max(200, printInfo.paperSize.width - printInfo.leftMargin - printInfo.rightMargin)
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100))
+        textView.isEditable = false
+        textView.drawsBackground = true
+        textView.backgroundColor = .white
+        textView.textColor = .black
+        textView.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
+        textView.textContainerInset = NSSize(width: 4, height: 4)
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+        textView.string = text
+        textView.sizeToFit()
+        let operation = NSPrintOperation(view: textView, printInfo: printInfo)
+        operation.showsPrintPanel = true
+        operation.showsProgressPanel = true
+        if let window = view.window {
+            operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        } else {
+            operation.run()
+        }
+    }
+
+    @objc private func saveTerminalAs(_ sender: Any?) {
+        let text = terminalBufferText()
+        guard !text.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        let baseName = (suggestedFilename ?? "terminal")
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        panel.nameFieldStringValue = (baseName.isEmpty ? "terminal" : baseName) + ".txt"
+        let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try text.write(to: url, atomically: true, encoding: .utf8)
+            } catch {
+                showError(AppError.message(L10n.format("Could not save terminal output: %@", error.localizedDescription)), in: self?.view.window)
+            }
+        }
+        if let window = view.window {
+            panel.beginSheetModal(for: window, completionHandler: handleResponse)
+        } else {
+            handleResponse(panel.runModal())
+        }
+    }
+
+    private func reconnectIfDisconnected() -> Bool {
+        guard hasStarted, !running, !connecting, let onReconnect else { return false }
+        onReconnect()
+        return true
+    }
+
     func start(_ session: SSHSession) {
+        removeReconnectKeyMonitor()
         self.session = session
+        isLocal = false
+        hasStarted = true
+        connecting = true
         status.stringValue = L10n.text("Connecting via SSH…")
+        status.toolTip = nil
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { try session.prepare() }
             DispatchQueue.main.async {
                 guard let self, self.session === session else { return }
+                self.connecting = false
                 switch result {
                 case .success(let launch):
                     self.running = true
@@ -327,20 +690,26 @@ final class ShellView: NSObject, SessionView, LocalProcessTerminalViewDelegate {
                                                environment: launch.environment.map { "\($0.key)=\($0.value)" })
                     self.status.stringValue = "SSH  ·  \(session.host.detail)"
                 case .failure(let error):
-                    self.status.stringValue = error.localizedDescription
+                    let hint = self.onReconnect != nil ? "  ·  " + L10n.text("Press Enter to reconnect") : ""
+                    self.status.stringValue = error.localizedDescription + hint
                     self.status.toolTip = error.localizedDescription
                     session.stop()
+                    self.installReconnectKeyMonitor()
                 }
             }
         }
     }
 
     func startLocal() {
+        removeReconnectKeyMonitor()
         var environment = ProcessInfo.processInfo.environment
         let shell = getpwuid(getuid()).flatMap { $0.pointee.pw_shell }.map { String(cString: $0) } ?? "/bin/zsh"
         let executable = FileManager.default.isExecutableFile(atPath: shell) ? shell : "/bin/zsh"
         environment["TERM"] = "xterm-256color"
         environment["SHELL"] = executable
+        isLocal = true
+        hasStarted = true
+        connecting = false
         running = true
         terminal.startProcess(executable: executable, args: ["-l"],
                               environment: environment.map { "\($0.key)=\($0.value)" },
@@ -349,9 +718,12 @@ final class ShellView: NSObject, SessionView, LocalProcessTerminalViewDelegate {
     }
 
     func stop() {
+        removeReconnectKeyMonitor()
+        stopOutputLogging()
         terminal.watchWelcome(false)
         session?.stop()
         session = nil
+        connecting = false
         if running { terminal.terminate() }
         running = false
     }
@@ -382,8 +754,15 @@ final class ShellView: NSObject, SessionView, LocalProcessTerminalViewDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.running else { return }
             self.running = false
+            self.connecting = false
+            self.stopOutputLogging()
             self.session?.stop()
-            self.status.stringValue = exitCode.map { L10n.format("Session ended  ·  Exit status %d", $0) } ?? L10n.text("Session disconnected")
+            let base = exitCode.map { L10n.format("Session ended  ·  Exit status %d", $0) } ?? L10n.text("Session disconnected")
+            let hint = self.onReconnect != nil
+                ? "  ·  " + L10n.text(self.isLocal ? "Press Enter to restart" : "Press Enter to reconnect")
+                : ""
+            self.status.stringValue = base + hint
+            self.installReconnectKeyMonitor()
         }
     }
 }
@@ -1459,20 +1838,98 @@ private final class FileCell: NSView {
 
 final class SplitSessionView: SessionView {
     let view = NSView()
-    private let primary: SessionView
-    private let secondary: SessionView
+    private var primary: SessionView
+    private var secondary: SessionView
+    private let primaryContainer = NSView()
+    private let secondaryContainer = NSView()
 
-    init(primary: SessionView, secondary: SessionView) {
+    init(primary: SessionView, secondary: SessionView, vertical: Bool = false) {
         self.primary = primary
         self.secondary = secondary
-        let split = TerminalSplitLayout()
-        for session in [primary, secondary] {
+        let split = TerminalSplitLayout(isVertical: vertical)
+        for (session, container) in [(primary, primaryContainer), (secondary, secondaryContainer)] {
             session.view.removeFromSuperview()
-            let pane = NSView()
-            pin(session.view, in: pane)
-            split.addSubview(pane)
+            pin(session.view, in: container)
+            split.addSubview(container)
         }
         pin(split, in: view, inset: 6)
+    }
+
+    func focusedLeaf(for responder: NSResponder?) -> ShellView? {
+        if let responderView = responder as? NSView {
+            if let shell = Self.leaf(in: primary, containing: responderView) { return shell }
+            if let shell = Self.leaf(in: secondary, containing: responderView) { return shell }
+        }
+        return Self.lastLeaf(in: secondary) ?? Self.lastLeaf(in: primary)
+    }
+
+    func removing(target: SessionView) -> (remaining: SessionView, removed: Bool) {
+        if primary === target {
+            primary.stop()
+            secondary.view.removeFromSuperview()
+            return (secondary, true)
+        }
+        if secondary === target {
+            secondary.stop()
+            primary.view.removeFromSuperview()
+            return (primary, true)
+        }
+        if let nested = primary as? SplitSessionView {
+            let result = nested.removing(target: target)
+            if result.removed {
+                primary = result.remaining
+                replaceContent(in: primaryContainer, with: result.remaining)
+                return (self, true)
+            }
+        }
+        if let nested = secondary as? SplitSessionView {
+            let result = nested.removing(target: target)
+            if result.removed {
+                secondary = result.remaining
+                replaceContent(in: secondaryContainer, with: result.remaining)
+                return (self, true)
+            }
+        }
+        return (self, false)
+    }
+
+    func setPaneCloseHandler(_ handler: @escaping (ShellView) -> Void) {
+        Self.applyCloseHandler(handler, to: primary)
+        Self.applyCloseHandler(handler, to: secondary)
+    }
+
+    private func replaceContent(in container: NSView, with session: SessionView) {
+        container.subviews.forEach { $0.removeFromSuperview() }
+        session.view.removeFromSuperview()
+        pin(session.view, in: container)
+    }
+
+    private static func applyCloseHandler(_ handler: @escaping (ShellView) -> Void, to session: SessionView) {
+        if let shell = session as? ShellView {
+            shell.onClosePane = { [weak shell] in
+                guard let shell else { return }
+                handler(shell)
+            }
+        } else if let split = session as? SplitSessionView {
+            split.setPaneCloseHandler(handler)
+        }
+    }
+
+    private static func leaf(in session: SessionView, containing view: NSView) -> ShellView? {
+        guard view.isDescendant(of: session.view) else { return nil }
+        if let shell = session as? ShellView { return shell }
+        if let split = session as? SplitSessionView {
+            return leaf(in: split.primary, containing: view) ?? leaf(in: split.secondary, containing: view)
+        }
+        return nil
+    }
+
+    private static func lastLeaf(in session: SessionView) -> ShellView? {
+        if let shell = session as? ShellView { return shell }
+        if let split = session as? SplitSessionView {
+            return lastLeaf(in: split.secondary) ?? lastLeaf(in: split.primary)
+        }
+        return nil
     }
 
     func start(_ session: SSHSession) { primary.start(session) }

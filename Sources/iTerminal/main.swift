@@ -170,6 +170,18 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         edit.addItem(withTitle: L10n.text("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: L10n.text("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: L10n.text("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        let findMenu = NSMenu(title: L10n.text("Find"))
+        let findShow = findMenu.addItem(withTitle: L10n.text("Find…"), action: #selector(NSTextView.performFindPanelAction(_:)), keyEquivalent: "f")
+        findShow.tag = Int(NSFindPanelAction.showFindPanel.rawValue)
+        let findNext = findMenu.addItem(withTitle: L10n.text("Find Next"), action: #selector(NSTextView.performFindPanelAction(_:)), keyEquivalent: "g")
+        findNext.tag = Int(NSFindPanelAction.next.rawValue)
+        let findPrev = findMenu.addItem(withTitle: L10n.text("Find Previous"), action: #selector(NSTextView.performFindPanelAction(_:)), keyEquivalent: "g")
+        findPrev.keyEquivalentModifierMask = [.command, .shift]
+        findPrev.tag = Int(NSFindPanelAction.previous.rawValue)
+        let findItem = NSMenuItem(title: findMenu.title, action: nil, keyEquivalent: "")
+        findItem.submenu = findMenu
+        edit.addItem(findItem)
         let editItem = NSMenuItem()
         editItem.submenu = edit
         menu.addItem(editItem)

@@ -45,6 +45,7 @@
 "Clear Menu" = "清除菜单";
 "Close" = "关闭";
 "Close %@ tab" = "关闭 %@ 标签";
+"Close Split Pane" = "关闭分屏终端";
 "Close Tab" = "关闭标签";
 "Close Window" = "关闭窗口";
 "Close host editor" = "关闭主机编辑";
@@ -68,6 +69,8 @@
 "Could not read the public key for this private key." = "无法取得私钥对应的公钥。";
 "Could not save directory: %@" = "无法保存目录：%@";
 "Could not save download: %@" = "无法保存下载：%@";
+"Could not save terminal output: %@" = "无法保存终端内容：%@";
+"Could not start output logging: %@" = "无法开始记录输出：%@";
 "Could not start the SSH agent for this session." = "无法启动此会话的 SSH agent。";
 "Could not unlock the private key. Check the format and passphrase." = "无法解锁私钥。请检查格式和口令。";
 "Credentials" = "凭证";
@@ -105,7 +108,11 @@
 "Exit Full Screen" = "退出全屏";
 "Filter by tag" = "按标签筛选";
 "Filter files" = "筛选文件";
+"Find" = "查找";
 "Find Host" = "查找主机";
+"Find Next" = "查找下一个";
+"Find Previous" = "查找上一个";
+"Find…" = "查找…";
 "General" = "基本信息";
 "Group name" = "分组名称";
 "Group" = "分组";
@@ -136,6 +143,8 @@
 "Local Private Key" = "本机私钥";
 "Local Terminal" = "本地终端";
 "Local Terminal  ·  %@" = "本地终端  ·  %@";
+"Log Output to File…" = "监控输出到文件…";
+"Logging: %@" = "正在记录：%@";
 "Login Shell" = "登录 Shell";
 "Move" = "移动";
 "Move Selected Host…" = "移动所选主机…";
@@ -168,6 +177,7 @@
 "Optional · OpenSSH user certificate" = "可选 · OpenSSH 用户证书";
 "Optional · saved to Keychain" = "可选 · 保存到钥匙串";
 "Optional · ssh-ed25519 / ssh-rsa …" = "可选 · ssh-ed25519 / ssh-rsa …";
+"Output logging stopped: %@" = "输出记录已停止：%@";
 "Parent Group" = "父分组";
 "Parent directory" = "上一级目录";
 "Passphrase" = "口令";
@@ -178,6 +188,9 @@
 "Paste a private key or drag the key file into the field." = "粘贴私钥，或把私钥文件拖到输入框。";
 "Port" = "端口";
 "Preparing to open file…" = "正在准备打开文件…";
+"Press Enter to reconnect" = "按 Enter 键恢复连接";
+"Press Enter to restart" = "按 Enter 键重启终端";
+"Print…" = "打印…";
 "Private Key" = "私钥";
 "Private Key Unlocked, Passphrase Not Saved" = "私钥已解锁，口令未保存";
 "Private key and user certificate" = "私钥与用户证书";
@@ -217,6 +230,7 @@
 "SSH credentials cannot contain line breaks or null characters." = "SSH 凭据不能包含换行符或空字符。";
 "SSH password" = "SSH 密码";
 "Save" = "保存";
+"Save As…" = "保存为…";
 "Save locally" = "存到本地";
 "Save passphrase in Keychain" = "将私钥口令保存到钥匙串";
 "Save password in Keychain" = "将密码保存到钥匙串";
@@ -239,6 +253,7 @@
 "Shown in host settings" = "用于在主机配置中选择";
 "Sidebar Divider" = "侧边栏分隔线";
 "Size" = "大小";
+"Stop Logging Output" = "停止监控输出";
 "System" = "跟随系统";
 "Terminal" = "终端";
 "Tag" = "标签";
@@ -291,6 +306,7 @@
 "Username" = "用户名";
 "Uses SSH config and agent" = "使用 SSH 配置及代理";
 "Verify Host Key" = "验证主机指纹";
+"Vertical Split" = "垂直分屏";
 "View" = "显示";
 "Appearance" = "外观";
 "Automatic" = "自动";
